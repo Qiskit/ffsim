@@ -8,7 +8,7 @@ ffsim is a software library for simulating fermionic quantum circuits that conse
 
 ## Documentation
 
-Documentation is located at the [project website](https://qiskit-community.github.io/ffsim/). You might also be interested in the [paper about ffsim](https://arxiv.org/abs/2605.03123).
+Documentation is located at the [project website](https://qiskit-community.github.io/ffsim/). You might also be interested in the [paper about ffsim](https://doi.org/10.22331/q-2026-11-27-2287).
 
 ## Installation
 
@@ -82,14 +82,18 @@ print(energy)  # prints -104.17181289596
 You can cite ffsim using the following BibTeX:
 
 ```bibtex
-@misc{sung2026ffsim,
-      title={ffsim: Faster simulation of fermionic quantum circuits},
-      author={Kevin J. Sung and Inho Choi and Mirko Amico and Bartholomew Andrews and Esra Ayantuna and Yukio Kawashima and Wan-Hsuan Lin and David Omanovic and Samuele Piccinelli and Javier Robledo Moreno and Abdullah Ash Saki and James Shee and Soyoung Shin and Minh C. Tran and Kento Ueda and Haimeng Zhang and Mario Motta},
-      year={2026},
-      eprint={2605.03123},
-      archivePrefix={arXiv},
-      primaryClass={quant-ph},
-      url={https://arxiv.org/abs/2605.03123},
+@article{sung2026ffsim,
+  doi = {10.22331/q-2026-11-27-2287},
+  url = {https://doi.org/10.22331/q-2026-11-27-2287},
+  title = {ffsim: faster simulation of fermionic quantum circuits},
+  author = {Sung, Kevin J. and Choi, Inho and Amico, Mirko and Andrews, Bartholomew and Ayantuna, Esra and Belagali, Hrishikesh and Kawashima, Yukio and LaRose, Ryan and Lin, Wan-Hsuan and Omanovic, David and Piccinelli, Samuele and Robledo Moreno, Javier and Saki, Abdullah Ash and Shee, James and Shin, Soyoung and Tasbolatov, Sabyrzhan and Tran, Minh C. and Ueda, Kento and Zhang, Haimeng and Motta, Mario},
+  journal = {{Quantum}},
+  issn = {2521-327X},
+  publisher = {{Verein zur F{\"{o}}rderung des Open Access Publizierens in den Quantenwissenschaften}},
+  volume = {10},
+  pages = {2287},
+  month = nov,
+  year = {2026}
 }
 ```
 
