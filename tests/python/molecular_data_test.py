@@ -67,6 +67,38 @@ def test_molecular_data_no_sym():
     assert mol_data.orbital_symmetries is None
 
 
+def test_mole_geometry(tmp_path: pathlib.Path):
+    """Test that the mole property reproduces the original geometry."""
+    for unit in ["Angstrom", "Bohr"]:
+        mol = pyscf.gto.Mole()
+        mol.build(
+            atom=[("O", (0, 0, 0.1)), ("H", (0, 1.4, -0.9)), ("H", (0, -1.4, -0.9))],
+            unit=unit,
+            basis="sto-6g",
+        )
+        scf = pyscf.scf.RHF(mol).run()
+        mol_data = ffsim.MolecularData.from_scf(scf)
+        mol_data.to_json(tmp_path / "test.json")
+        loaded_mol_data = ffsim.MolecularData.from_json(tmp_path / "test.json")
+        for data in [mol_data, loaded_mol_data]:
+            np.testing.assert_allclose(data.mole.atom_coords(), mol.atom_coords())
+            np.testing.assert_allclose(data.mole.energy_nuc(), mol.energy_nuc())
+
+
+def test_mole_charge(tmp_path: pathlib.Path):
+    """Test that the mole property reproduces the original charge."""
+    mol = pyscf.gto.Mole()
+    mol.build(atom=[("O", (0, 0, 0)), ("H", (0, 0, 0.97))], charge=-1, basis="sto-6g")
+    scf = pyscf.scf.RHF(mol).run()
+    mol_data = ffsim.MolecularData.from_scf(scf)
+    mol_data.to_json(tmp_path / "test.json")
+    loaded_mol_data = ffsim.MolecularData.from_json(tmp_path / "test.json")
+    for data in [mol_data, loaded_mol_data]:
+        assert data.charge == -1
+        assert data.mole.charge == -1
+        assert data.mole.nelec == mol.nelec
+
+
 def test_molecular_data_run_methods_closed_shell():
     # Build N2 molecule
     mol = pyscf.gto.Mole()
