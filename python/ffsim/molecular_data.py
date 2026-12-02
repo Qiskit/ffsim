@@ -59,9 +59,11 @@ class MolecularData:
     """The numbers of alpha and beta electrons."""
     # Molecule information corresponding to attributes of pyscf.gto.Mole
     atom: list[tuple[str, list[float]]] | None = None
-    """The coordinates of the atoms in the molecule."""
+    """The atoms in the molecule and their coordinates in Angstrom."""
     basis: str | None = None
     """The basis set, e.g. ``"sto-6g"``."""
+    charge: int | None = None
+    """The charge of the molecule."""
     spin: int | None = None
     """The spin of the molecule."""
     symmetry: str | None = None
@@ -132,6 +134,7 @@ class MolecularData:
         return mol.build(
             atom=self.atom,
             basis=self.basis,
+            charge=self.charge,
             spin=self.spin,
             symmetry=self.symmetry,
         )
@@ -187,8 +190,12 @@ class MolecularData:
             two_body_integrals=two_body_integrals,
             norb=norb,
             nelec=(n_alpha, n_beta),
-            atom=mol._atom,
+            atom=[
+                (mol.atom_symbol(i), coords.tolist())
+                for i, coords in enumerate(mol.atom_coords(unit="Angstrom"))
+            ],
             basis=mol.basis,
+            charge=mol.charge,
             spin=mol.spin,
             symmetry=mol.symmetry or None,
             mo_coeff=hartree_fock.mo_coeff,
@@ -332,6 +339,7 @@ class MolecularData:
             nelec=nelec,
             atom=atom,
             basis=data.get("basis"),
+            charge=data.get("charge"),
             spin=data.get("spin"),
             symmetry=data.get("symmetry"),
             mo_coeff=as_array_or_none(data.get("mo_coeff")),
