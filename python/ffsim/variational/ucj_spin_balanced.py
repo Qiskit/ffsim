@@ -568,7 +568,7 @@ class UCJOpSpinBalanced(
 
             t_{1,ia} = \frac{c^{(1)}_{ia}}{c_0},
             \qquad
-            t_{2,ijab} = \frac{c^{(2)}_{ijab}}{c_0} - \frac{t_{1,ia} t_{1,jb}}{2},
+            t_{2,ijab} = \frac{c^{(2)}_{ijab}}{c_0} - t_{1,ia} t_{1,jb},
 
         and the resulting amplitudes are then passed to
         :meth:`from_t_amplitudes`.
@@ -590,7 +590,7 @@ class UCJOpSpinBalanced(
                 of repetitions.
             interaction_pairs: Optional restrictions on allowed orbital interactions
                 for the diagonal Coulomb operators.
-                If specified, `interaction_pairs` should be a pair of lists,
+                If specified, ``interaction_pairs`` should be a pair of lists,
                 for alpha-alpha and alpha-beta interactions, in that order.
                 Either list can be substituted with ``None`` to indicate no restrictions
                 on interactions.
@@ -610,15 +610,15 @@ class UCJOpSpinBalanced(
             regularization: See
                 :func:`ffsim.linalg.double_factorized_t2_compressed` for a description
                 of this argument.
-                This argument is ignored if `optimize` is set to ``False``.
+                This argument is ignored if ``optimize`` is set to ``False``.
             multi_stage_start: See
                 :func:`ffsim.linalg.double_factorized_t2_compressed` for a description
                 of this argument.
-                This argument is ignored if `optimize` is set to ``False``.
+                This argument is ignored if ``optimize`` is set to ``False``.
             multi_stage_step: See
                 :func:`ffsim.linalg.double_factorized_t2_compressed` for a description
                 of this argument.
-                This argument is ignored if `optimize` is set to ``False``.
+                This argument is ignored if ``optimize`` is set to ``False``.
             validate: Whether to validate the symmetry of the converted t2
                 amplitudes.
             rtol: Relative numerical tolerance for validation checks.
@@ -633,7 +633,12 @@ class UCJOpSpinBalanced(
 
         Raises:
             ValueError: The CISD reference coefficient is smaller than the
-                specified threshold c0_tol.
+                specified threshold c0_threshold.
+            ValueError: Interaction pairs list contained duplicate interactions.
+            ValueError: Interaction pairs list contained out-of-range orbital indices.
+            ValueError: Interaction pairs list contained lower triangular pairs.
+            ValueError: The converted t2 amplitudes did not have the required
+                symmetry.
         """
         c0, c1, c2 = pyscf.ci.cisd.cisdvec_to_amplitudes(
             cisd_vec, norb, nocc, copy=False
@@ -641,12 +646,12 @@ class UCJOpSpinBalanced(
 
         if math.isclose(c0, 0.0, abs_tol=c0_threshold):
             raise ValueError(
-                f"CISD reference coefficient c0={c0} is smaller than the"
-                f"specified threshold, c0_tol={c0_threshold}."
+                f"CISD reference coefficient c0={c0} is smaller than the "
+                f"specified threshold, c0_threshold={c0_threshold}."
             )
 
         t1 = c1 / c0
-        t2 = c2 / c0 - 0.5 * np.einsum("ia,jb->ijab", t1, t1)
+        t2 = c2 / c0 - np.einsum("ia,jb->ijab", t1, t1)
 
         return UCJOpSpinBalanced.from_t_amplitudes(
             t2,
