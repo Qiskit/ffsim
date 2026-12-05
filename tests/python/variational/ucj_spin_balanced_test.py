@@ -22,6 +22,7 @@ import pyscf.cc
 import pyscf.ci
 import pytest
 import scipy.optimize
+import scipy.sparse.linalg
 
 import ffsim
 from ffsim.variational.ucj_spin_balanced import (
@@ -458,27 +459,33 @@ def test_cisd_vec_matches_t_amplitudes():
         symmetry="Dooh",
     )
     n_frozen = 2
-    active_space = range(n_frozen, mol.nao_nr())
     scf = pyscf.scf.RHF(mol).run()
-    cisd = pyscf.ci.RCISD(
-        scf, frozen=[i for i in range(mol.nao_nr()) if i not in active_space]
-    ).run()
+    ccsd = pyscf.cc.RCCSD(scf, frozen=list(range(n_frozen))).run()
+    norb, nocc = ccsd.nmo, ccsd.nocc
+    nelec = (nocc, nocc)
 
-    ci_before = cisd.ci.copy()
-
-    c0, c1, c2 = pyscf.ci.cisd.cisdvec_to_amplitudes(
-        cisd.ci, cisd.nmo, cisd.nocc, copy=False
+    # Project the CCSD state exp(T)|HF> onto the CISD space. The resulting CISD
+    # vector encodes the same t1 and t2 amplitudes that from_cisd_vec should recover.
+    generator = ffsim.linear_operator(
+        ffsim.ccsd_generator_restricted(ccsd.t1, ccsd.t2), norb=norb, nelec=nelec
     )
-    t1 = c1 / c0
-    t2 = c2 / c0 - 0.5 * np.einsum("ia,jb->ijab", t1, t1)
-
-    operator = ffsim.UCJOpSpinBalanced.from_cisd_vec(
-        cisd.ci, norb=cisd.nmo, nocc=cisd.nocc
+    hf_state = ffsim.hartree_fock_state(norb, nelec)
+    ccsd_state = scipy.sparse.linalg.expm_multiply(generator, hf_state, traceA=0.0)
+    dim_a, dim_b = ffsim.dims(norb, nelec)
+    cisd_vec = pyscf.ci.cisd.from_fcivec(
+        ccsd_state.real.reshape(dim_a, dim_b), norb, nelec
     )
-    expected = ffsim.UCJOpSpinBalanced.from_t_amplitudes(t2, t1=t1)
+    cisd_vec_before = cisd_vec.copy()
 
-    assert ffsim.approx_eq(operator, expected, rtol=1e-12)
-    np.testing.assert_allclose(cisd.ci, ci_before)
+    operator = ffsim.UCJOpSpinBalanced.from_cisd_vec(cisd_vec, norb=norb, nocc=nocc)
+    expected = ffsim.UCJOpSpinBalanced.from_t_amplitudes(ccsd.t2, t1=ccsd.t1)
+
+    # Compare the ansatz states because roundoff in the projection can change the
+    # gauge of the double factorization
+    actual_state = ffsim.apply_unitary(hf_state, operator, norb=norb, nelec=nelec)
+    expected_state = ffsim.apply_unitary(hf_state, expected, norb=norb, nelec=nelec)
+    np.testing.assert_allclose(actual_state, expected_state, atol=1e-10)
+    np.testing.assert_allclose(cisd_vec, cisd_vec_before)
 
 
 def test_validate():
