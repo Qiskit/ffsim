@@ -1,0 +1,6 @@
+﻿ffsim.from\_json\_dict
+======================
+
+.. currentmodule:: ffsim
+
+.. autofunction:: from_json_dict
