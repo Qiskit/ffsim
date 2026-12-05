@@ -24,6 +24,7 @@ import numpy as np
 from scipy.linalg.lapack import zrot
 
 from ffsim import linalg, protocols
+from ffsim._dtype import as_double_precision
 from ffsim.gates import apply_orbital_rotation
 from ffsim.serialization import _register_serializable
 
@@ -187,7 +188,7 @@ class GivensAnsatzOp(
             phis = np.zeros(len(self.interaction_pairs))
         if phase_angles is None:
             phase_angles = np.zeros(self.norb)
-        orbital_rotation = np.diag(np.exp(1j * phase_angles))
+        orbital_rotation = np.diag(np.exp(1j * as_double_precision(phase_angles)))
         for (i, j), theta, phi in zip(
             self.interaction_pairs[::-1], self.thetas[::-1], phis[::-1]
         ):

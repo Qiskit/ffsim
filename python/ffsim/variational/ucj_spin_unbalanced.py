@@ -23,6 +23,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from ffsim import gates, linalg, protocols
+from ffsim._dtype import as_complex_state_vector, as_double_precision
 from ffsim.linalg.util import (
     all_indices,
     mask_from_indices,
@@ -686,12 +687,12 @@ class UCJOpSpinUnbalanced(
     ) -> np.ndarray:
         if isinstance(nelec, int):
             return NotImplemented
-        if copy:
-            vec = vec.copy()
+        vec = as_complex_state_vector(vec, copy=copy)
+        orbital_rotations = as_double_precision(self.orbital_rotations)
         eye = np.eye(norb)
         current_basis = np.stack([eye, eye])
         for diag_coulomb_mat, orbital_rotation in zip(
-            self.diag_coulomb_mats, self.orbital_rotations
+            self.diag_coulomb_mats, orbital_rotations
         ):
             vec = gates.apply_orbital_rotation(
                 vec,
@@ -716,7 +717,7 @@ class UCJOpSpinUnbalanced(
         else:
             vec = gates.apply_orbital_rotation(
                 vec,
-                self.final_orbital_rotation @ current_basis,
+                as_double_precision(self.final_orbital_rotation) @ current_basis,
                 norb=norb,
                 nelec=nelec,
                 copy=False,
