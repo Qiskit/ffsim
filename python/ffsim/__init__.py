@@ -90,7 +90,7 @@ from ffsim.serialization import (
 from ffsim.states import (
     BitstringType,
     ProductStateSum,
-    ReducedDensityMatrix,
+    ReducedDensityMatrices,
     Spin,
     StateVector,
     addresses_to_strings,
@@ -156,7 +156,7 @@ __all__ = [
     "MolecularHamiltonianUnrestricted",
     "NumNumAnsatzOpSpinBalanced",
     "ProductStateSum",
-    "ReducedDensityMatrix",
+    "ReducedDensityMatrices",
     "SingleFactorizedHamiltonian",
     "Spin",
     "StateVector",
@@ -271,6 +271,16 @@ def __getattr__(name: str):
         import importlib
 
         return importlib.import_module("ffsim.qiskit")
+    # ReducedDensityMatrix is a deprecated alias of ReducedDensityMatrices
+    if name == "ReducedDensityMatrix":
+        import warnings
+
+        warnings.warn(
+            "ReducedDensityMatrix is deprecated. Use ReducedDensityMatrices instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return ReducedDensityMatrices
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 

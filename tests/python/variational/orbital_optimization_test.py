@@ -38,7 +38,7 @@ def test_optimize_orbitals_bounds(method: str | None, initial_sign: int) -> None
     # Rotating the occupied orbital toward the lower-energy orbital lowers the
     # energy, but the bound limits the additional rotation to 0.2 radians, for a
     # total rotation of 0.3 radians from the unrotated RDMs.
-    rdm = ffsim.ReducedDensityMatrix(np.diag([1.0, 0.0]), np.zeros((2, 2, 2, 2)))
+    rdm = ffsim.ReducedDensityMatrices(np.diag([1.0, 0.0]), np.zeros((2, 2, 2, 2)))
     hamiltonian = ffsim.MolecularHamiltonian(
         np.diag([1.0, -1.0]), np.zeros((2, 2, 2, 2))
     )
@@ -74,7 +74,7 @@ def test_optimize_orbitals_bounds(method: str | None, initial_sign: int) -> None
 
 def _random_problem(
     norb: int, *, dtype: type[float] | type[complex] = float
-) -> tuple[ffsim.ReducedDensityMatrix, ffsim.MolecularHamiltonian]:
+) -> tuple[ffsim.ReducedDensityMatrices, ffsim.MolecularHamiltonian]:
     hamiltonian = ffsim.random.random_molecular_hamiltonian(norb, seed=RNG, dtype=dtype)
     nelec = (norb // 2, norb // 2)
     vec = ffsim.random.random_state_vector(
@@ -83,11 +83,11 @@ def _random_problem(
     one_rdm, two_rdm = ffsim.rdms(vec, norb, nelec, rank=2, spin_summed=True)
     if dtype is float:
         one_rdm, two_rdm = one_rdm.real, two_rdm.real
-    return ffsim.ReducedDensityMatrix(one_rdm, two_rdm), hamiltonian
+    return ffsim.ReducedDensityMatrices(one_rdm, two_rdm), hamiltonian
 
 
 def _assert_rotation_energy(
-    rdm: ffsim.ReducedDensityMatrix,
+    rdm: ffsim.ReducedDensityMatrices,
     hamiltonian: ffsim.MolecularHamiltonian,
     rotation: np.ndarray,
     result: scipy.optimize.OptimizeResult,
@@ -181,7 +181,7 @@ def test_optimize_orbitals_singular_initial_generator(sign: int) -> None:
     # The real logarithm of -I has two pi-rotation blocks. Its exponential's
     # derivative hides downhill directions for this occupied-orbital configuration.
     norb = 4
-    rdm = ffsim.ReducedDensityMatrix(
+    rdm = ffsim.ReducedDensityMatrices(
         *ffsim.slater_determinant_rdms(norb, [0, 3], rank=2)
     )
     one_body_tensor = np.zeros((norb, norb))
@@ -213,7 +213,7 @@ def test_optimize_orbitals_correlated_determinants() -> None:
     linop = ffsim.linear_operator(hamiltonian, norb, nelec)
     energies, states = np.linalg.eigh(linop @ np.eye(ffsim.dim(norb, nelec)))
     one_rdm, two_rdm = ffsim.rdms(states[:, 0], norb, nelec, rank=2, spin_summed=True)
-    rdm = ffsim.ReducedDensityMatrix(one_rdm.real, two_rdm.real)
+    rdm = ffsim.ReducedDensityMatrices(one_rdm.real, two_rdm.real)
     reflection = np.diag([-1, 1, 1, 1])
     rdm = rdm.rotated(reflection)
     options = dict(gtol=1e-9, ftol=1e-13, maxiter=500)
@@ -246,7 +246,7 @@ def test_optimize_orbitals_reject_one_real_orbital(real: bool | None) -> None:
 def test_optimize_orbitals_one_complex_orbital_constraints() -> None:
     """Test that complex optimization enforces a phase constraint for one orbital."""
     # A doubly occupied orbital has a nonzero two-RDM contribution.
-    rdm = ffsim.ReducedDensityMatrix(np.array([[2.0]]), np.full((1, 1, 1, 1), 2.0))
+    rdm = ffsim.ReducedDensityMatrices(np.array([[2.0]]), np.full((1, 1, 1, 1), 2.0))
     hamiltonian = ffsim.random.random_molecular_hamiltonian(1, seed=RNG, dtype=float)
     rotation, result = ffsim.optimize_orbitals(
         rdm,
@@ -383,7 +383,7 @@ def test_optimize_orbitals() -> None:
     # Get RDMs
     rdm1 = cisd.make_rdm1()[n_frozen:, n_frozen:]
     rdm2 = cisd.make_rdm2()[n_frozen:, n_frozen:, n_frozen:, n_frozen:]
-    rdm = ffsim.ReducedDensityMatrix(rdm1, rdm2)
+    rdm = ffsim.ReducedDensityMatrices(rdm1, rdm2)
 
     # Optimize orbitals with real rotations
     orbital_rotation, result = ffsim.optimize_orbitals(

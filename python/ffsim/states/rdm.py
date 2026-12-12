@@ -42,9 +42,9 @@ if TYPE_CHECKING:
     from ffsim.hamiltonians.molecular_hamiltonian import MolecularHamiltonian
 
 
-@_register_serializable(name="ffsim.ReducedDensityMatrix")
+@_register_serializable(name="ffsim.ReducedDensityMatrices")
 @dataclasses.dataclass
-class ReducedDensityMatrix:
+class ReducedDensityMatrices:
     """Class to store one- and two-body reduced density matrices."""
 
     one_rdm: np.ndarray
@@ -52,7 +52,7 @@ class ReducedDensityMatrix:
     two_rdm: np.ndarray
     """The two-body reduced density matrix."""
 
-    def rotated(self, orbital_rotation: np.ndarray) -> ReducedDensityMatrix:
+    def rotated(self, orbital_rotation: np.ndarray) -> ReducedDensityMatrices:
         r"""Apply an orbital rotation to the reduced density matrices.
 
         Args:
@@ -64,7 +64,7 @@ class ReducedDensityMatrix:
         # An RDM rotates by the opposite convention from a Hamiltonian tensor,
         # so pass the conjugate
         rotation = orbital_rotation.conj()
-        return ReducedDensityMatrix(
+        return ReducedDensityMatrices(
             one_rdm=rotate_one_body_tensor(self.one_rdm, rotation),
             two_rdm=rotate_two_body_tensor(self.two_rdm, rotation, rotation),
         )

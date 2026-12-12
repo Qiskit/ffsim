@@ -25,12 +25,12 @@ RNG = np.random.default_rng(250368525468016360570772321326665989865)
 
 
 def test_reduced_density_matrices_expectation():
-    """Test ReducedDensityMatrix expectation method."""
+    """Test ReducedDensityMatrices expectation method."""
     norb = 5
     nelec = (3, 2)
 
     vec = ffsim.random.random_state_vector(ffsim.dim(norb, nelec), seed=RNG)
-    rdms = ffsim.ReducedDensityMatrix(
+    rdms = ffsim.ReducedDensityMatrices(
         *ffsim.rdms(vec, norb=norb, nelec=nelec, rank=2, spin_summed=True)
     )
     mol_ham = ffsim.random.random_molecular_hamiltonian(norb, seed=RNG)
@@ -43,12 +43,12 @@ def test_reduced_density_matrices_expectation():
 
 
 def test_reduced_density_matrices_rotated():
-    """Test ReducedDensityMatrix rotated method."""
+    """Test ReducedDensityMatrices rotated method."""
     norb = 5
     nelec = (3, 2)
 
     vec = ffsim.random.random_state_vector(ffsim.dim(norb, nelec), seed=RNG)
-    rdms = ffsim.ReducedDensityMatrix(
+    rdms = ffsim.ReducedDensityMatrices(
         *ffsim.rdms(vec, norb=norb, nelec=nelec, rank=2, spin_summed=True)
     )
     mol_ham = ffsim.random.random_molecular_hamiltonian(norb, seed=RNG)
@@ -62,12 +62,20 @@ def test_reduced_density_matrices_rotated():
     np.testing.assert_allclose(energy_rotated, energy)
 
 
+def test_reduced_density_matrix_deprecated():
+    """Test that ReducedDensityMatrix is a deprecated alias."""
+    with pytest.deprecated_call():
+        cls = ffsim.ReducedDensityMatrix
+    assert cls is ffsim.ReducedDensityMatrices
+    assert "ReducedDensityMatrix" not in dir(ffsim)
+
+
 @pytest.mark.parametrize("norb", range(1, 5))
 def test_reduced_density_matrices_rotated_one_body_matrix_product(norb: int):
     """Test rotating the one-body RDM against an explicit matrix product."""
     one_rdm = RNG.normal(size=(norb, norb)) + 1j * RNG.normal(size=(norb, norb))
     two_rdm = RNG.normal(size=(norb,) * 4) + 1j * RNG.normal(size=(norb,) * 4)
-    rdms = ffsim.ReducedDensityMatrix(one_rdm=one_rdm, two_rdm=two_rdm)
+    rdms = ffsim.ReducedDensityMatrices(one_rdm=one_rdm, two_rdm=two_rdm)
     orbital_rotation = ffsim.random.random_unitary(norb, seed=RNG)
     np.testing.assert_allclose(
         rdms.rotated(orbital_rotation).one_rdm,

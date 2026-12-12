@@ -28,7 +28,7 @@ from ffsim.linalg.util import (
     unitary_from_parameters,
     unitary_from_parameters_jax,
 )
-from ffsim.states.rdm import ReducedDensityMatrix
+from ffsim.states.rdm import ReducedDensityMatrices
 
 jax.config.update("jax_enable_x64", True)
 
@@ -75,7 +75,7 @@ def _make_optimize_orbitals_value_and_grad(norb: int, real: bool):
 
 
 def optimize_orbitals(
-    rdm: ReducedDensityMatrix,
+    rdm: ReducedDensityMatrices,
     hamiltonian: MolecularHamiltonian,
     *,
     initial_orbital_rotation: np.ndarray | None = None,
