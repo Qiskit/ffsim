@@ -183,7 +183,7 @@ def _objects() -> dict[str, object]:
             norb=norb,
             nelec=2,
         ),
-        "ReducedDensityMatrix": ffsim.ReducedDensityMatrix(
+        "ReducedDensityMatrices": ffsim.ReducedDensityMatrices(
             one_rdm=one_rdm, two_rdm=two_rdm
         ),
         # A named tuple, whose states field is a list of tuples of arrays

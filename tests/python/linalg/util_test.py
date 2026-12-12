@@ -1114,7 +1114,7 @@ def test_rotate_tensors_reduced_density_matrix_duality(norb: int):
     two_rdm = RNG.normal(size=(norb,) * 4) + 1j * RNG.normal(size=(norb,) * 4)
     orbital_rotation = ffsim.random.random_unitary(norb, seed=RNG)
 
-    expected = ffsim.ReducedDensityMatrix(one_rdm, two_rdm).rotated(orbital_rotation)
+    expected = ffsim.ReducedDensityMatrices(one_rdm, two_rdm).rotated(orbital_rotation)
     conjugated = orbital_rotation.conj()
     np.testing.assert_allclose(
         rotate_one_body_tensor(one_rdm, conjugated), expected.one_rdm, atol=1e-12
