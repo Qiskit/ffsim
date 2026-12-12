@@ -14,7 +14,10 @@
 
 from typing import NamedTuple
 
+from ffsim.serialization import _register_serializable
 
+
+@_register_serializable(name="ffsim.FermionAction")
 class FermionAction(NamedTuple):
     """A fermionic action.
 

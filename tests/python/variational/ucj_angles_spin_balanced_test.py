@@ -20,6 +20,7 @@ import pyscf
 import pyscf.cc
 import pyscf.ci
 import pytest
+import scipy.sparse.linalg
 
 import ffsim
 
@@ -397,8 +398,18 @@ def test_from_cisd_vec_matches_t_amplitudes(optimize: bool):
     n_reps = 2
     t2 = ffsim.random.random_t2_amplitudes(norb, nocc, seed=RNG, dtype=float)
     t1 = RNG.standard_normal((nocc, norb - nocc))
-    c2 = t2 + 0.5 * np.einsum("ia,jb->ijab", t1, t1)
-    cisd_vec = pyscf.ci.cisd.amplitudes_to_cisdvec(1.0, t1, c2)
+    # Build the CISD vector by projecting exp(T)|HF> onto the CISD space
+    nelec = (nocc, nocc)
+    generator = ffsim.linear_operator(
+        ffsim.ccsd_generator_restricted(t1, t2), norb=norb, nelec=nelec
+    )
+    ccsd_state = scipy.sparse.linalg.expm_multiply(
+        generator, ffsim.hartree_fock_state(norb, nelec), traceA=0.0
+    )
+    dim_a, dim_b = ffsim.dims(norb, nelec)
+    cisd_vec = pyscf.ci.cisd.from_fcivec(
+        ccsd_state.real.reshape(dim_a, dim_b), norb, nelec
+    )
     pairs_aa = [(p, p + 1) for p in range(norb - 1)]
     pairs_ab = [(p, p) for p in range(norb)]
     kwargs: dict[str, Any] = dict(
@@ -414,7 +425,7 @@ def test_from_cisd_vec_matches_t_amplitudes(optimize: bool):
     # compressed factorization can converge to a different minimizer.
     c0, c1, c2 = pyscf.ci.cisd.cisdvec_to_amplitudes(cisd_vec, norb, nocc)
     t1 = c1 / c0
-    t2_from_cisd = c2 / c0 - 0.5 * np.einsum("ia,jb->ijab", t1, t1)
+    t2_from_cisd = c2 / c0 - np.einsum("ia,jb->ijab", t1, t1)
     np.testing.assert_allclose(t2_from_cisd, t2, atol=1e-12)
 
     operator = ffsim.UCJAnglesOpSpinBalanced.from_cisd_vec(

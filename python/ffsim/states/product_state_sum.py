@@ -18,7 +18,10 @@ from typing import NamedTuple
 
 import numpy as np
 
+from ffsim.serialization import _register_serializable
 
+
+@_register_serializable(name="ffsim.ProductStateSum")
 class ProductStateSum(NamedTuple):
     """A linear combination of product states.
 
