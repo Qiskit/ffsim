@@ -17,14 +17,59 @@ import math
 from collections import defaultdict
 
 import numpy as np
+from numpy.typing import DTypeLike
 
 from ffsim import hamiltonians, operators, variational
 from ffsim.linalg.util import mask_from_indices, rotate_two_body_tensor
 from ffsim.variational.ucj_angles_spin_balanced import brickwork
 from ffsim.variational.util import validate_interaction_pairs
 
+_SUPPORTED_COMPLEX_DTYPES = (np.dtype(np.complex64), np.dtype(np.complex128))
+_SUPPORTED_DTYPES = (
+    np.dtype(np.float32),
+    np.dtype(np.float64),
+    *_SUPPORTED_COMPLEX_DTYPES,
+)
 
-def random_state_vector(dim: int, *, seed=None, dtype=complex) -> np.ndarray:
+
+def _validate_dtype(dtype: DTypeLike, *, complex_only: bool = False) -> np.dtype:
+    supported = _SUPPORTED_COMPLEX_DTYPES if complex_only else _SUPPORTED_DTYPES
+    resolved = None if dtype is None else np.dtype(dtype)
+    if resolved is not None and resolved in supported:
+        return resolved
+    supported_names = (
+        "complex64 and complex128"
+        if complex_only
+        else "float32, float64, complex64, and complex128"
+    )
+    raise TypeError(
+        f"Unsupported dtype: {resolved}. Supported dtypes are {supported_names}."
+    )
+
+
+def _standard_normal(
+    rng: np.random.Generator,
+    shape: int | tuple[int, ...],
+    dtype: DTypeLike,
+    *,
+    complex_only: bool = False,
+    real_values: bool = False,
+) -> np.ndarray:
+    dtype = _validate_dtype(dtype, complex_only=complex_only)
+    real_dtype = np.float32 if dtype in (np.float32, np.complex64) else np.float64
+    if real_values or not np.issubdtype(dtype, np.complexfloating):
+        return rng.standard_normal(shape, dtype=real_dtype).astype(dtype, copy=False)
+    shape_tuple = (shape,) if isinstance(shape, int) else shape
+    return (
+        rng.standard_normal((*shape_tuple, 2), dtype=real_dtype)
+        .view(dtype)
+        .reshape(shape_tuple)
+    )
+
+
+def random_state_vector(
+    dim: int, *, seed=None, dtype: DTypeLike = complex
+) -> np.ndarray:
     """Return a random state vector sampled from the uniform distribution.
 
     The state vector is obtained by normalizing a vector of independent standard
@@ -43,19 +88,20 @@ def random_state_vector(dim: int, *, seed=None, dtype=complex) -> np.ndarray:
 
     Raises:
         ValueError: Dimension must be at least one.
+        TypeError: The data type is not supported.
     """
     if dim < 1:
         raise ValueError("Dimension must be at least one.")
 
     rng = np.random.default_rng(seed)
-    vec = rng.standard_normal(dim).astype(dtype, copy=False)
-    if np.issubdtype(dtype, np.complexfloating):
-        vec += 1j * rng.standard_normal(dim).astype(dtype, copy=False)
+    vec = _standard_normal(rng, dim, dtype)
     vec /= np.linalg.norm(vec)
     return vec
 
 
-def random_density_matrix(dim: int, *, seed=None, dtype=complex) -> np.ndarray:
+def random_density_matrix(
+    dim: int, *, seed=None, dtype: DTypeLike = complex
+) -> np.ndarray:
     """Returns a random density matrix distributed with Hilbert-Schmidt measure.
 
     A density matrix is positive semi-definite and has trace equal to one.
@@ -78,6 +124,7 @@ def random_density_matrix(dim: int, *, seed=None, dtype=complex) -> np.ndarray:
 
     Raises:
         ValueError: Dimension must be at least one.
+        TypeError: The data type is not supported.
 
     References:
         - `Zyczkowski and Sommers, "Induced measures in the space of mixed quantum
@@ -89,40 +136,39 @@ def random_density_matrix(dim: int, *, seed=None, dtype=complex) -> np.ndarray:
         raise ValueError("Dimension must be at least one.")
 
     rng = np.random.default_rng(seed)
-
-    mat = rng.standard_normal((dim, dim)).astype(dtype, copy=False)
-    if np.issubdtype(dtype, np.complexfloating):
-        mat += 1j * rng.standard_normal((dim, dim))
+    mat = _standard_normal(rng, (dim, dim), dtype)
     mat @= mat.T.conj()
     mat /= np.trace(mat)
     return mat
 
 
-def random_unitary(dim: int, *, seed=None, dtype=complex) -> np.ndarray:
+def random_unitary(dim: int, *, seed=None, dtype: DTypeLike = complex) -> np.ndarray:
     """Return a random unitary matrix distributed with Haar measure.
 
     Args:
         dim: The width and height of the matrix.
         seed: A seed to initialize the pseudorandom number generator.
             Should be a valid input to ``np.random.default_rng``.
-        dtype: The data type to use for the result.
+        dtype: The data type to use for the result. Must be a complex data type.
 
     Returns:
         The sampled unitary matrix.
+
+    Raises:
+        TypeError: The data type is not supported.
 
     References:
         - `Mezzadri, "How to generate random matrices from the classical compact
           groups" (2007) <https://arxiv.org/abs/math-ph/0609050>`_
     """
     rng = np.random.default_rng(seed)
-    z = rng.standard_normal((dim, dim)).astype(dtype, copy=False)
-    z += 1j * rng.standard_normal((dim, dim)).astype(dtype, copy=False)
+    z = _standard_normal(rng, (dim, dim), dtype, complex_only=True)
     q, r = np.linalg.qr(z)
     d = np.diagonal(r)
     return q * (d / np.abs(d))
 
 
-def random_orthogonal(dim: int, *, seed=None, dtype=float) -> np.ndarray:
+def random_orthogonal(dim: int, *, seed=None, dtype: DTypeLike = float) -> np.ndarray:
     """Return a random orthogonal matrix distributed with Haar measure.
 
     Args:
@@ -134,18 +180,23 @@ def random_orthogonal(dim: int, *, seed=None, dtype=float) -> np.ndarray:
     Returns:
         The sampled orthogonal matrix.
 
+    Raises:
+        TypeError: The data type is not supported.
+
     References:
         - `Mezzadri, "How to generate random matrices from the classical compact
           groups" (2007) <https://arxiv.org/abs/math-ph/0609050>`_
     """
     rng = np.random.default_rng(seed)
-    m = rng.standard_normal((dim, dim)).astype(dtype, copy=False)
+    m = _standard_normal(rng, (dim, dim), dtype, real_values=True)
     q, r = np.linalg.qr(m)
     d = np.diagonal(r)
     return q * (d / np.abs(d))
 
 
-def random_special_orthogonal(dim: int, *, seed=None, dtype=float) -> np.ndarray:
+def random_special_orthogonal(
+    dim: int, *, seed=None, dtype: DTypeLike = float
+) -> np.ndarray:
     """Return a random special orthogonal matrix distributed with Haar measure.
 
     The matrix is sampled by drawing a Haar-distributed orthogonal matrix and negating
@@ -163,17 +214,20 @@ def random_special_orthogonal(dim: int, *, seed=None, dtype=float) -> np.ndarray
     Returns:
         The sampled special orthogonal matrix.
 
+    Raises:
+        TypeError: The data type is not supported.
+
     References:
         - `Mezzadri, "How to generate random matrices from the classical compact
           groups" (2007) <https://arxiv.org/abs/math-ph/0609050>`_
     """
     mat = random_orthogonal(dim, seed=seed, dtype=dtype)
-    if np.linalg.det(mat) < 0:
+    if np.linalg.det(mat).real < 0:
         mat[0] *= -1
     return mat
 
 
-def random_hermitian(dim: int, *, seed=None, dtype=complex) -> np.ndarray:
+def random_hermitian(dim: int, *, seed=None, dtype: DTypeLike = complex) -> np.ndarray:
     """Return a random Hermitian matrix from the Gaussian unitary ensemble.
 
     The Gaussian unitary ensemble (GUE) is the canonical distribution over Hermitian
@@ -186,23 +240,25 @@ def random_hermitian(dim: int, *, seed=None, dtype=complex) -> np.ndarray:
         dim: The width and height of the matrix.
         seed: A seed to initialize the pseudorandom number generator.
             Should be a valid input to ``np.random.default_rng``.
-        dtype: The data type to use for the result.
+        dtype: The data type to use for the result. Must be a complex data type.
 
     Returns:
         The sampled Hermitian matrix.
+
+    Raises:
+        TypeError: The data type is not supported.
 
     References:
         - `Livan, Novaes, and Vivo, "Introduction to Random Matrices: Theory and
           Practice" (2017) <https://arxiv.org/abs/1712.07903>`_
     """
     rng = np.random.default_rng(seed)
-    mat = rng.standard_normal((dim, dim)).astype(dtype, copy=False)
-    mat += 1j * rng.standard_normal((dim, dim)).astype(dtype, copy=False)
+    mat = _standard_normal(rng, (dim, dim), dtype, complex_only=True)
     return 0.5 * (mat + mat.T.conj())
 
 
 def random_real_symmetric_matrix(
-    dim: int, *, rank: int | None = None, seed=None, dtype=float
+    dim: int, *, rank: int | None = None, seed=None, dtype: DTypeLike = float
 ) -> np.ndarray:
     """Return a random real symmetric matrix from the Gaussian orthogonal ensemble.
 
@@ -226,6 +282,9 @@ def random_real_symmetric_matrix(
     Returns:
         The sampled real symmetric matrix.
 
+    Raises:
+        TypeError: The data type is not supported.
+
     References:
         - `Livan, Novaes, and Vivo, "Introduction to Random Matrices: Theory and
           Practice" (2017) <https://arxiv.org/abs/1712.07903>`_
@@ -233,7 +292,7 @@ def random_real_symmetric_matrix(
     rng = np.random.default_rng(seed)
     if rank is None:
         rank = dim
-    mat = rng.standard_normal((rank, rank)).astype(dtype, copy=False)
+    mat = _standard_normal(rng, (rank, rank), dtype, real_values=True)
     mat = (mat + mat.T) / math.sqrt(2)
     if rank == dim:
         return mat
@@ -241,7 +300,9 @@ def random_real_symmetric_matrix(
     return frame @ mat @ frame.T
 
 
-def random_antihermitian(dim: int, *, seed=None, dtype=complex) -> np.ndarray:
+def random_antihermitian(
+    dim: int, *, seed=None, dtype: DTypeLike = complex
+) -> np.ndarray:
     """Return a random anti-Hermitian matrix.
 
     The sampled matrix is ``1j`` times a matrix sampled from the Gaussian unitary
@@ -253,19 +314,21 @@ def random_antihermitian(dim: int, *, seed=None, dtype=complex) -> np.ndarray:
         dim: The width and height of the matrix.
         seed: A seed to initialize the pseudorandom number generator.
             Should be a valid input to ``np.random.default_rng``.
-        dtype: The data type to use for the result.
+        dtype: The data type to use for the result. Must be a complex data type.
 
     Returns:
         The sampled anti-Hermitian matrix.
+
+    Raises:
+        TypeError: The data type is not supported.
     """
     rng = np.random.default_rng(seed)
-    mat = rng.standard_normal((dim, dim)).astype(dtype, copy=False)
-    mat += 1j * rng.standard_normal((dim, dim)).astype(dtype, copy=False)
+    mat = _standard_normal(rng, (dim, dim), dtype, complex_only=True)
     return 0.5 * (mat - mat.T.conj())
 
 
 def random_two_body_tensor(
-    dim: int, *, rank: int | None = None, seed=None, dtype=complex
+    dim: int, *, rank: int | None = None, seed=None, dtype: DTypeLike = complex
 ) -> np.ndarray:
     """Sample a random two-body tensor.
 
@@ -298,17 +361,19 @@ def random_two_body_tensor(
     Returns:
         The sampled two-body tensor.
 
+    Raises:
+        TypeError: The data type is not supported.
+
     References:
         - `Livan, Novaes, and Vivo, "Introduction to Random Matrices: Theory and
           Practice" (2017) <https://arxiv.org/abs/1712.07903>`_
     """
     rng = np.random.default_rng(seed)
+    dtype = _validate_dtype(dtype)
     is_complex = np.issubdtype(dtype, np.complexfloating)
     if rank is None:
         rank = dim**2 if is_complex else dim * (dim + 1) // 2
-    mats = rng.standard_normal((rank, dim, dim)).astype(dtype, copy=False)
-    if is_complex:
-        mats += 1j * rng.standard_normal((rank, dim, dim))
+    mats = _standard_normal(rng, (rank, dim, dim), dtype)
     mats += mats.transpose(0, 2, 1).conj()
     tensor = np.tensordot(mats, mats, axes=(0, 0))
     tensor /= rank
@@ -316,7 +381,7 @@ def random_two_body_tensor(
 
 
 def random_t2_amplitudes(
-    norb: int, nocc: int, *, seed=None, dtype=complex
+    norb: int, nocc: int, *, seed=None, dtype: DTypeLike = complex
 ) -> np.ndarray:
     """Sample a random t2 amplitudes tensor.
 
@@ -338,13 +403,16 @@ def random_t2_amplitudes(
 
     Returns:
         The sampled t2 amplitudes tensor.
+
+    Raises:
+        TypeError: The data type is not supported.
     """
     rng = np.random.default_rng(seed)
+    dtype = _validate_dtype(dtype)
     nvrt = norb - nocc
     n_pairs = nocc * nvrt
-    mat = rng.standard_normal((n_pairs, n_pairs)).astype(dtype, copy=False)
+    mat = _standard_normal(rng, (n_pairs, n_pairs), dtype)
     if np.issubdtype(dtype, np.complexfloating):
-        mat += 1j * rng.standard_normal((n_pairs, n_pairs))
         # Make the real and imaginary parts each have variance 1/2
         mat /= math.sqrt(2)
     mat = (mat + mat.T) / math.sqrt(2)
@@ -355,7 +423,7 @@ def random_t2_amplitudes(
 
 
 def random_t2_amplitudes_spinless(
-    norb: int, nocc: int, *, seed=None, dtype=complex
+    norb: int, nocc: int, *, seed=None, dtype: DTypeLike = complex
 ) -> np.ndarray:
     """Sample random t2 amplitudes for spinless fermions.
 
@@ -375,13 +443,16 @@ def random_t2_amplitudes_spinless(
 
     Returns:
         The sampled t2 amplitudes tensor.
+
+    Raises:
+        TypeError: The data type is not supported.
     """
     rng = np.random.default_rng(seed)
+    dtype = _validate_dtype(dtype)
     nvrt = norb - nocc
     shape = (nocc, nocc, nvrt, nvrt)
-    t2 = rng.standard_normal(shape).astype(dtype, copy=False)
+    t2 = _standard_normal(rng, shape, dtype)
     if np.issubdtype(dtype, np.complexfloating):
-        t2 += 1j * rng.standard_normal(shape)
         # Make the real and imaginary parts each have variance 1/2
         t2 /= math.sqrt(2)
     t2 -= t2.transpose(1, 0, 2, 3)
@@ -392,7 +463,7 @@ def random_t2_amplitudes_spinless(
 
 
 def random_t2_amplitudes_unrestricted(
-    norb: int, nelec: tuple[int, int], *, seed=None, dtype=complex
+    norb: int, nelec: tuple[int, int], *, seed=None, dtype: DTypeLike = complex
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Sample random unrestricted t2 amplitudes.
 
@@ -415,16 +486,19 @@ def random_t2_amplitudes_unrestricted(
 
     Returns:
         The sampled t2 amplitudes, as a tuple ``(t2aa, t2ab, t2bb)``.
+
+    Raises:
+        TypeError: The data type is not supported.
     """
     rng = np.random.default_rng(seed)
+    dtype = _validate_dtype(dtype)
     nocc_a, nocc_b = nelec
     nvrt_a = norb - nocc_a
     nvrt_b = norb - nocc_b
     t2aa = random_t2_amplitudes_spinless(norb, nocc_a, seed=rng, dtype=dtype)
     shape = (nocc_a, nocc_b, nvrt_a, nvrt_b)
-    t2ab = rng.standard_normal(shape).astype(dtype, copy=False)
+    t2ab = _standard_normal(rng, shape, dtype)
     if np.issubdtype(dtype, np.complexfloating):
-        t2ab += 1j * rng.standard_normal(shape)
         # Make the real and imaginary parts each have variance 1/2
         t2ab /= math.sqrt(2)
     t2bb = random_t2_amplitudes_spinless(norb, nocc_b, seed=rng, dtype=dtype)
@@ -439,7 +513,7 @@ def random_molecular_hamiltonian(
     constant_scale: float = 1.0,
     rank: int | None = None,
     seed=None,
-    dtype=complex,
+    dtype: DTypeLike = complex,
 ) -> hamiltonians.MolecularHamiltonian:
     """Sample a random molecular Hamiltonian.
 
@@ -466,8 +540,12 @@ def random_molecular_hamiltonian(
 
     Returns:
         The sampled molecular Hamiltonian.
+
+    Raises:
+        TypeError: The data type is not supported.
     """
     rng = np.random.default_rng(seed)
+    dtype = _validate_dtype(dtype)
     if np.issubdtype(dtype, np.complexfloating):
         one_body_tensor = random_hermitian(norb, seed=rng, dtype=dtype)
     else:
@@ -491,7 +569,7 @@ def random_molecular_hamiltonian_spinless(
     constant_scale: float = 1.0,
     rank: int | None = None,
     seed=None,
-    dtype=complex,
+    dtype: DTypeLike = complex,
 ) -> hamiltonians.MolecularHamiltonianSpinless:
     """Sample a random spinless molecular Hamiltonian.
 
@@ -518,8 +596,12 @@ def random_molecular_hamiltonian_spinless(
 
     Returns:
         The sampled spinless molecular Hamiltonian.
+
+    Raises:
+        TypeError: The data type is not supported.
     """
     rng = np.random.default_rng(seed)
+    dtype = _validate_dtype(dtype)
     if np.issubdtype(dtype, np.complexfloating):
         one_body_tensor = random_hermitian(norb, seed=rng, dtype=dtype)
     else:
@@ -543,7 +625,7 @@ def random_molecular_hamiltonian_unrestricted(
     constant_scale: float = 1.0,
     rank: int | None = None,
     seed=None,
-    dtype=complex,
+    dtype: DTypeLike = complex,
 ) -> hamiltonians.MolecularHamiltonianUnrestricted:
     """Sample a random spin-unrestricted molecular Hamiltonian.
 
@@ -574,8 +656,12 @@ def random_molecular_hamiltonian_unrestricted(
 
     Returns:
         The sampled spin-unrestricted molecular Hamiltonian.
+
+    Raises:
+        TypeError: The data type is not supported.
     """
     rng = np.random.default_rng(seed)
+    dtype = _validate_dtype(dtype)
     ham_a, ham_b, ham_ab = (
         random_molecular_hamiltonian(
             norb,
@@ -592,7 +678,7 @@ def random_molecular_hamiltonian_unrestricted(
     # by rotating only its first pair of indices. This preserves the symmetry within
     # each index pair, which is what the Hamiltonian requires in order to be Hermitian.
     if np.issubdtype(dtype, np.complexfloating):
-        orbital_rotation = random_unitary(norb, seed=rng)
+        orbital_rotation = random_unitary(norb, seed=rng, dtype=dtype)
     else:
         orbital_rotation = random_orthogonal(norb, seed=rng, dtype=dtype)
     two_body_tensor_ab = rotate_two_body_tensor(

@@ -15,6 +15,8 @@
 from __future__ import annotations
 
 import itertools
+import subprocess
+import sys
 
 import numpy as np
 import pyscf
@@ -752,3 +754,184 @@ def test_raise_errors():
         _ = ffsim.random.random_num_num_ansatz_op_spin_balanced(
             4, interaction_pairs=([], [(1, 0)]), seed=RNG
         )
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64, np.complex64, np.complex128])
+def test_random_samplers_dtype(dtype):
+    """Test single- and double-precision dtypes across real-or-complex samplers."""
+    atol = 1e-5 if dtype in (np.float32, np.complex64) else 1e-12
+    dim = 5
+    norb = 4
+    nocc = 2
+    nelec = (2, 1)
+
+    vec = ffsim.random.random_state_vector(dim, seed=RNG, dtype=dtype)
+    assert vec.dtype == dtype
+    np.testing.assert_allclose(np.linalg.norm(vec), 1, atol=atol)
+
+    rho = ffsim.random.random_density_matrix(dim, seed=RNG, dtype=dtype)
+    assert rho.dtype == dtype
+    assert ffsim.linalg.is_hermitian(rho, atol=atol)
+    np.testing.assert_allclose(np.trace(rho), 1, atol=atol)
+    assert np.min(np.linalg.eigvalsh(rho)) >= -atol
+
+    orth = ffsim.random.random_orthogonal(dim, seed=RNG, dtype=dtype)
+    assert orth.dtype == dtype
+    assert ffsim.linalg.is_orthogonal(orth, atol=atol)
+
+    sorth = ffsim.random.random_special_orthogonal(dim, seed=RNG, dtype=dtype)
+    assert sorth.dtype == dtype
+    assert ffsim.linalg.is_special_orthogonal(sorth, atol=atol)
+
+    sym = ffsim.random.random_real_symmetric_matrix(dim, seed=RNG, dtype=dtype)
+    assert sym.dtype == dtype
+    assert ffsim.linalg.is_real_symmetric(sym, atol=atol)
+
+    sym_low_rank = ffsim.random.random_real_symmetric_matrix(
+        dim, rank=3, seed=RNG, dtype=dtype
+    )
+    assert sym_low_rank.dtype == dtype
+    assert ffsim.linalg.is_real_symmetric(sym_low_rank, atol=atol)
+    assert np.linalg.matrix_rank(sym_low_rank) == 3
+
+    two_body = ffsim.random.random_two_body_tensor(norb, seed=RNG, dtype=dtype)
+    assert two_body.dtype == dtype
+    np.testing.assert_allclose(two_body, two_body.transpose(2, 3, 0, 1), atol=atol)
+    np.testing.assert_allclose(
+        two_body, two_body.transpose(1, 0, 3, 2).conj(), atol=atol
+    )
+
+    t2 = ffsim.random.random_t2_amplitudes(norb, nocc, seed=RNG, dtype=dtype)
+    assert t2.dtype == dtype
+    np.testing.assert_allclose(t2, t2.transpose(1, 0, 3, 2), atol=atol)
+
+    t2_spinless = ffsim.random.random_t2_amplitudes_spinless(
+        norb, nocc, seed=RNG, dtype=dtype
+    )
+    assert t2_spinless.dtype == dtype
+    np.testing.assert_allclose(
+        t2_spinless, -t2_spinless.transpose(1, 0, 2, 3), atol=atol
+    )
+    np.testing.assert_allclose(
+        t2_spinless, -t2_spinless.transpose(0, 1, 3, 2), atol=atol
+    )
+
+    t2aa, t2ab, t2bb = ffsim.random.random_t2_amplitudes_unrestricted(
+        norb, nelec, seed=RNG, dtype=dtype
+    )
+    for block in (t2aa, t2ab, t2bb):
+        assert block.dtype == dtype
+    np.testing.assert_allclose(t2aa, -t2aa.transpose(1, 0, 2, 3), atol=atol)
+    np.testing.assert_allclose(t2bb, -t2bb.transpose(1, 0, 2, 3), atol=atol)
+
+    mol_ham = ffsim.random.random_molecular_hamiltonian(norb, seed=RNG, dtype=dtype)
+    assert mol_ham.one_body_tensor.dtype == dtype
+    assert mol_ham.two_body_tensor.dtype == dtype
+    assert ffsim.linalg.is_hermitian(mol_ham.one_body_tensor, atol=atol)
+    np.testing.assert_allclose(
+        mol_ham.two_body_tensor,
+        mol_ham.two_body_tensor.transpose(1, 0, 3, 2).conj(),
+        atol=atol,
+    )
+
+    mol_ham_spinless = ffsim.random.random_molecular_hamiltonian_spinless(
+        norb, seed=RNG, dtype=dtype
+    )
+    assert mol_ham_spinless.one_body_tensor.dtype == dtype
+    assert mol_ham_spinless.two_body_tensor.dtype == dtype
+    assert ffsim.linalg.is_hermitian(mol_ham_spinless.one_body_tensor, atol=atol)
+
+    mol_ham_unrestricted = ffsim.random.random_molecular_hamiltonian_unrestricted(
+        norb, seed=RNG, dtype=dtype
+    )
+    assert mol_ham_unrestricted.one_body_tensors.dtype == dtype
+    assert mol_ham_unrestricted.two_body_tensors.dtype == dtype
+    for tensor in mol_ham_unrestricted.one_body_tensors:
+        assert ffsim.linalg.is_hermitian(tensor, atol=atol)
+    for tensor in mol_ham_unrestricted.two_body_tensors:
+        np.testing.assert_allclose(
+            tensor, tensor.transpose(1, 0, 3, 2).conj(), atol=atol
+        )
+
+
+@pytest.mark.parametrize("dtype", [np.complex64, np.complex128])
+def test_random_complex_samplers_dtype(dtype):
+    """Test single- and double-precision dtypes across complex-only samplers."""
+    atol = 1e-5 if dtype == np.complex64 else 1e-12
+    dim = 5
+
+    unitary = ffsim.random.random_unitary(dim, seed=RNG, dtype=dtype)
+    assert unitary.dtype == dtype
+    assert ffsim.linalg.is_unitary(unitary, atol=atol)
+
+    herm = ffsim.random.random_hermitian(dim, seed=RNG, dtype=dtype)
+    assert herm.dtype == dtype
+    assert ffsim.linalg.is_hermitian(herm, atol=atol)
+
+    antiherm = ffsim.random.random_antihermitian(dim, seed=RNG, dtype=dtype)
+    assert antiherm.dtype == dtype
+    assert ffsim.linalg.is_antihermitian(antiherm, atol=atol)
+
+
+@pytest.mark.parametrize("invalid_dtype", [int, bool, None, np.float16])
+def test_random_samplers_invalid_dtype(invalid_dtype):
+    """Test that unsupported dtypes raise TypeError across all samplers."""
+    samplers = [
+        lambda dt: ffsim.random.random_state_vector(4, seed=RNG, dtype=dt),
+        lambda dt: ffsim.random.random_density_matrix(4, seed=RNG, dtype=dt),
+        lambda dt: ffsim.random.random_unitary(4, seed=RNG, dtype=dt),
+        lambda dt: ffsim.random.random_orthogonal(4, seed=RNG, dtype=dt),
+        lambda dt: ffsim.random.random_special_orthogonal(4, seed=RNG, dtype=dt),
+        lambda dt: ffsim.random.random_hermitian(4, seed=RNG, dtype=dt),
+        lambda dt: ffsim.random.random_real_symmetric_matrix(4, seed=RNG, dtype=dt),
+        lambda dt: ffsim.random.random_antihermitian(4, seed=RNG, dtype=dt),
+        lambda dt: ffsim.random.random_two_body_tensor(3, seed=RNG, dtype=dt),
+        lambda dt: ffsim.random.random_t2_amplitudes(4, 2, seed=RNG, dtype=dt),
+        lambda dt: ffsim.random.random_t2_amplitudes_spinless(4, 2, seed=RNG, dtype=dt),
+        lambda dt: ffsim.random.random_t2_amplitudes_unrestricted(
+            4, (2, 1), seed=RNG, dtype=dt
+        ),
+        lambda dt: ffsim.random.random_molecular_hamiltonian(3, seed=RNG, dtype=dt),
+        lambda dt: ffsim.random.random_molecular_hamiltonian_spinless(
+            3, seed=RNG, dtype=dt
+        ),
+        lambda dt: ffsim.random.random_molecular_hamiltonian_unrestricted(
+            3, seed=RNG, dtype=dt
+        ),
+    ]
+    for sampler in samplers:
+        with pytest.raises(TypeError, match="Unsupported dtype"):
+            sampler(invalid_dtype)
+
+
+@pytest.mark.parametrize("real_dtype", [float, np.float32])
+def test_random_complex_samplers_reject_real_dtype(real_dtype):
+    """Test that complex-only samplers reject real dtypes with TypeError."""
+    for sampler in (
+        ffsim.random.random_unitary,
+        ffsim.random.random_hermitian,
+        ffsim.random.random_antihermitian,
+    ):
+        with pytest.raises(TypeError, match="Unsupported dtype"):
+            sampler(4, seed=RNG, dtype=real_dtype)
+
+
+@pytest.mark.parametrize("dtype_name", ["complex64", "float32"])
+def test_random_state_vector_single_precision_memory(dtype_name: str):
+    """A single-precision random state vector is built without a double copy."""
+    # Isolate the measurement from any tracing already active in the test process.
+    seed = int(RNG.integers(1 << 32))
+    code = f"""
+import tracemalloc
+
+import numpy as np
+
+import ffsim
+
+tracemalloc.stop()
+tracemalloc.start()
+vec = ffsim.random.random_state_vector(1 << 18, seed={seed}, dtype=np.{dtype_name})
+_, peak = tracemalloc.get_traced_memory()
+assert peak < 1.5 * vec.nbytes, (peak, vec.nbytes)
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)

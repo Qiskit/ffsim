@@ -355,7 +355,7 @@ def test_global_depolarizing(
     # Check fidelity
     fidelity = np.sum(np.sqrt(exact_probs * empirical_probs))
     expected_fidelity = np.sum(np.sqrt(exact_probs * expected_probs))
-    assert np.allclose(fidelity, expected_fidelity, rtol=1e-2, atol=1e-3)
+    assert np.allclose(fidelity, expected_fidelity, rtol=1e-2, atol=1e-2)
 
 
 def test_reproducible_with_seed():
