@@ -53,8 +53,100 @@ from qiskit.circuit.library import (
 from qiskit.quantum_info import Statevector
 
 import ffsim
+from ffsim import protocols
 
 RNG = np.random.default_rng(26315741277058578238401729559131932765)
+
+
+@pytest.mark.parametrize("dtype, atol", [(np.complex128, 1e-12), (np.complex64, 1e-5)])
+def test_final_state_vector_dtype(dtype, atol, monkeypatch: pytest.MonkeyPatch):
+    """final_state_vector simulates the circuit in the requested precision."""
+    norb, nelec = 5, (3, 2)
+    ucj_op = ffsim.random.random_ucj_op_spin_balanced(
+        norb, n_reps=2, with_final_orbital_rotation=True, seed=RNG
+    )
+    qubits = QuantumRegister(2 * norb)
+    circuit = QuantumCircuit(qubits)
+    circuit.append(ffsim.qiskit.PrepareHartreeFockJW(norb, nelec), qubits)
+    circuit.append(ffsim.qiskit.UCJOpSpinBalancedJW(ucj_op), qubits)
+    expected = ffsim.apply_unitary(
+        ffsim.hartree_fock_state(norb, nelec), ucj_op, norb, nelec
+    )
+    input_dtypes = []
+    original_apply_unitary = protocols.apply_unitary
+
+    def check_evolution_dtype(vec, obj, norb, nelec, copy=True):
+        input_dtypes.append(vec.dtype)
+        assert vec.dtype == dtype
+        result = original_apply_unitary(vec, obj, norb, nelec, copy=copy)
+        assert result.dtype == dtype
+        return result
+
+    monkeypatch.setattr(protocols, "apply_unitary", check_evolution_dtype)
+    result = ffsim.qiskit.final_state_vector(circuit, dtype=dtype)
+    assert input_dtypes
+    assert result.vec.dtype == dtype
+    np.testing.assert_allclose(result.vec, expected, rtol=0, atol=atol)
+
+
+@pytest.mark.parametrize(
+    "prep", ["slater_spinful", "slater_spinless", "x_spinful", "x_spinless"]
+)
+def test_final_state_vector_dtype_gates(prep: str):
+    """State preparations and qubit-level gates preserve complex64."""
+    norb = 4
+    rot = ffsim.random.random_unitary(norb, seed=RNG)
+    if prep.endswith("spinful"):
+        nelec: int | tuple[int, int] = (2, 1)
+        qubits = QuantumRegister(2 * norb)
+        circuit = QuantumCircuit(qubits)
+        if prep == "slater_spinful":
+            circuit.append(
+                ffsim.qiskit.PrepareSlaterDeterminantJW(
+                    norb, ([0, 2], [1]), orbital_rotation=rot
+                ),
+                qubits,
+            )
+        else:
+            for q in (0, 2, norb + 1):
+                circuit.x(qubits[q])
+        circuit.append(DiagonalGate([1, 1j, -1, -1j]), [qubits[0], qubits[norb]])
+        circuit.append(UCRZGate([0.2, -0.3]), [qubits[0], qubits[norb]])
+        circuit.append(PhaseOracleGate("a & b"), [qubits[1], qubits[norb + 1]])
+        circuit.swap(qubits[0], qubits[2])
+        circuit.iswap(qubits[1], qubits[3])
+        circuit.cswap(qubits[norb], qubits[0], qubits[1])
+        circuit.append(XXPlusYYGate(0.4, 0.2), [qubits[0], qubits[2]])
+    else:
+        nelec = 2
+        qubits = QuantumRegister(norb)
+        circuit = QuantumCircuit(qubits)
+        if prep == "slater_spinless":
+            circuit.append(
+                ffsim.qiskit.PrepareSlaterDeterminantSpinlessJW(
+                    norb, [0, 2], orbital_rotation=rot
+                ),
+                qubits,
+            )
+        else:
+            for q in (0, 2):
+                circuit.x(qubits[q])
+        circuit.append(DiagonalGate([1, 1j, -1, -1j]), [qubits[0], qubits[1]])
+        circuit.append(UCRZGate([0.2, -0.3]), [qubits[0], qubits[1]])
+        circuit.append(PhaseOracleGate("a & b"), [qubits[1], qubits[2]])
+        circuit.swap(qubits[0], qubits[2])
+        circuit.iswap(qubits[1], qubits[3])
+        circuit.cswap(qubits[3], qubits[0], qubits[1])
+        circuit.append(XXPlusYYGate(0.4, 0.2), [qubits[0], qubits[2]])
+
+    result = ffsim.qiskit.final_state_vector(
+        circuit, norb=norb, nelec=nelec, dtype=np.complex64
+    )
+    expected = ffsim.qiskit.final_state_vector(
+        circuit, norb=norb, nelec=nelec, dtype=np.complex128
+    )
+    assert result.vec.dtype == np.complex64
+    np.testing.assert_allclose(result.vec, expected.vec, rtol=0, atol=1e-5)
 
 
 def _brickwork(norb: int, n_layers: int):

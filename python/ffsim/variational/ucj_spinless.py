@@ -22,6 +22,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from ffsim import gates, linalg, protocols
+from ffsim._dtype import as_complex_state_vector, as_double_precision
 from ffsim.linalg.util import (
     mask_from_indices,
     real_symmetric_from_parameters_jax,
@@ -482,12 +483,12 @@ class UCJOpSpinless(
     def _apply_unitary_(
         self, vec: np.ndarray, norb: int, nelec: int | tuple[int, int], copy: bool
     ) -> np.ndarray:
-        if copy:
-            vec = vec.copy()
+        vec = as_complex_state_vector(vec, copy=copy)
+        orbital_rotations = as_double_precision(self.orbital_rotations)
         current_basis = np.eye(norb)
         if isinstance(nelec, int):
             for diag_coulomb_mat, orbital_rotation in zip(
-                self.diag_coulomb_mats, self.orbital_rotations
+                self.diag_coulomb_mats, orbital_rotations
             ):
                 vec = gates.apply_orbital_rotation(
                     vec,
@@ -508,7 +509,7 @@ class UCJOpSpinless(
         else:
             zero = np.zeros((norb, norb))
             for diag_coulomb_mat, orbital_rotation in zip(
-                self.diag_coulomb_mats, self.orbital_rotations
+                self.diag_coulomb_mats, orbital_rotations
             ):
                 vec = gates.apply_orbital_rotation(
                     vec,
@@ -533,7 +534,7 @@ class UCJOpSpinless(
         else:
             vec = gates.apply_orbital_rotation(
                 vec,
-                self.final_orbital_rotation @ current_basis,
+                as_double_precision(self.final_orbital_rotation) @ current_basis,
                 norb=norb,
                 nelec=nelec,
                 copy=False,

@@ -24,6 +24,7 @@ import numpy as np
 import pyscf.ci
 
 from ffsim import gates, linalg, protocols
+from ffsim._dtype import as_complex_state_vector, as_double_precision
 from ffsim.linalg.util import (
     mask_from_indices,
     real_symmetric_from_parameters_jax,
@@ -674,11 +675,11 @@ class UCJOpSpinBalanced(
     ) -> np.ndarray:
         if isinstance(nelec, int):
             return NotImplemented
-        if copy:
-            vec = vec.copy()
+        vec = as_complex_state_vector(vec, copy=copy)
+        orbital_rotations = as_double_precision(self.orbital_rotations)
         current_basis = np.eye(norb)
         for (diag_coulomb_mat_aa, diag_coulomb_mat_ab), orbital_rotation in zip(
-            self.diag_coulomb_mats, self.orbital_rotations
+            self.diag_coulomb_mats, orbital_rotations
         ):
             vec = gates.apply_orbital_rotation(
                 vec,
@@ -703,7 +704,7 @@ class UCJOpSpinBalanced(
         else:
             vec = gates.apply_orbital_rotation(
                 vec,
-                self.final_orbital_rotation @ current_basis,
+                as_double_precision(self.final_orbital_rotation) @ current_basis,
                 norb=norb,
                 nelec=nelec,
                 copy=False,
