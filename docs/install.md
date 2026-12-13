@@ -14,7 +14,7 @@ For improved performance on [x86-64](https://en.wikipedia.org/wiki/X86-64) syste
 
 ### Qiskit interoperability
 
-The [ffsim.qiskit](https://qiskit-community.github.io/ffsim/api/ffsim.qiskit.html) module, which provides interoperability with [Qiskit](https://www.ibm.com/quantum/qiskit), requires Qiskit to be installed. You can install it together with ffsim using the `qiskit` extra:
+The [ffsim.qiskit](https://qiskit.github.io/ffsim/api/ffsim.qiskit.html) module, which provides interoperability with [Qiskit](https://www.ibm.com/quantum/qiskit), requires Qiskit to be installed. You can install it together with ffsim using the `qiskit` extra:
 
 ```bash
 pip install "ffsim[qiskit]"
@@ -38,7 +38,7 @@ The speedup grows with the number of orbitals, and is negligible below roughly 1
 You can use pip to install ffsim from source. For example:
 
 ```bash
-git clone https://github.com/qiskit-community/ffsim.git
+git clone https://github.com/Qiskit/ffsim.git
 cd ffsim
 pip install .
 ```
@@ -49,10 +49,10 @@ Similarly, you can install [PySCF](https://pyscf.org/) from source with `-DBUILD
 
 ## Use within Docker
 
-We provide a [Dockerfile](https://github.com/qiskit-community/ffsim/blob/main/Dockerfile) and a [compose.yaml](https://github.com/qiskit-community/ffsim/blob/main/compose.yaml) file, which you can use to build a [Docker](https://www.docker.com/) image with just a few simple commands:
+We provide a [Dockerfile](https://github.com/Qiskit/ffsim/blob/main/Dockerfile) and a [compose.yaml](https://github.com/Qiskit/ffsim/blob/main/compose.yaml) file, which you can use to build a [Docker](https://www.docker.com/) image with just a few simple commands:
 
 ```bash
-git clone https://github.com/qiskit-community/ffsim.git
+git clone https://github.com/Qiskit/ffsim.git
 cd ffsim
 docker compose build
 docker compose up

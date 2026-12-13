@@ -374,7 +374,7 @@ def test_simulate_qdrift_double_factorized_random(
 ):
     # generate random Hamiltonian
     # TODO test with complex one-body tensor fails due to the following issue
-    # https://github.com/qiskit-community/ffsim/issues/14
+    # https://github.com/Qiskit/ffsim/issues/14
     one_body_tensor = ffsim.random.random_real_symmetric_matrix(norb, seed=RNG)
     two_body_tensor = ffsim.random.random_two_body_tensor(
         norb, rank=norb, seed=RNG, dtype=float

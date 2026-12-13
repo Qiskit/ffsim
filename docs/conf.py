@@ -38,7 +38,7 @@ exclude_patterns = ["_build", "**.ipynb_checkpoints"]
 html_theme = "qiskit-ecosystem"
 html_title = f"{project} {release}"
 html_theme_options = {
-    "source_repository": "https://github.com/qiskit-community/ffsim/",
+    "source_repository": "https://github.com/Qiskit/ffsim/",
     "source_branch": "main",
     "source_directory": "docs/",
     "sidebar_qiskit_ecosystem_member": True,

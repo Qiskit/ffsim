@@ -8,7 +8,7 @@ ffsim is a software library for simulating fermionic quantum circuits that conse
 
 ## Documentation
 
-Documentation is located at the [project website](https://qiskit-community.github.io/ffsim/). You might also be interested in the [paper about ffsim](https://doi.org/10.22331/q-2026-11-27-2287).
+Documentation is located at the [project website](https://qiskit.github.io/ffsim/). You might also be interested in the [paper about ffsim](https://doi.org/10.22331/q-2026-11-27-2287).
 
 ## Installation
 
@@ -20,7 +20,7 @@ You can install ffsim using pip:
 pip install ffsim
 ```
 
-See the [installation instructions](https://qiskit-community.github.io/ffsim/install.html) for more details, including instructions for installing from source and running ffsim in a container.
+See the [installation instructions](https://qiskit.github.io/ffsim/install.html) for more details, including instructions for installing from source and running ffsim in a container.
 
 <!-- end installation -->
 
@@ -28,7 +28,7 @@ See the [installation instructions](https://qiskit-community.github.io/ffsim/ins
 
 <!-- start get-started -->
 
-Visit [*State vectors and gates*](https://qiskit-community.github.io/ffsim/explanations/state-vectors-and-gates.html) to start learning ffsim's core concepts, or jump straight into a [tutorial](https://qiskit-community.github.io/ffsim/tutorials/double-factorized-trotter.html). Check out the [guides](https://qiskit-community.github.io/ffsim/how-to-guides/index.html) for help with specific tasks, or visit the [API reference](https://qiskit-community.github.io/ffsim/api/index.html) for detailed documentation of all function and classes available in the library.
+Visit [*State vectors and gates*](https://qiskit.github.io/ffsim/explanations/state-vectors-and-gates.html) to start learning ffsim's core concepts, or jump straight into a [tutorial](https://qiskit.github.io/ffsim/tutorials/double-factorized-trotter.html). Check out the [guides](https://qiskit.github.io/ffsim/how-to-guides/index.html) for help with specific tasks, or visit the [API reference](https://qiskit.github.io/ffsim/api/index.html) for detailed documentation of all function and classes available in the library.
 
 <!-- end get-started -->
 
@@ -101,4 +101,4 @@ You can cite ffsim using the following BibTeX:
 
 ## Developer guide
 
-See the [developer guide](https://github.com/qiskit-community/ffsim/blob/main/CONTRIBUTING.md) for instructions on contributing code to ffsim.
+See the [developer guide](https://github.com/Qiskit/ffsim/blob/main/CONTRIBUTING.md) for instructions on contributing code to ffsim.

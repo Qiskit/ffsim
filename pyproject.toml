@@ -38,8 +38,8 @@ cuda13 = ["jax[cuda13]"]
 qiskit = ["qiskit>=2.0,<3"]
 
 [project.urls]
-Homepage = "https://github.com/qiskit-community/ffsim"
-Documentation = "https://qiskit-community.github.io/ffsim/"
+Homepage = "https://github.com/Qiskit/ffsim"
+Documentation = "https://qiskit.github.io/ffsim/"
 
 [dependency-groups]
 dev = [
