@@ -165,9 +165,15 @@ def concatenate_bitstrings(
         The concatenated bitstrings.
     """
     if bitstring_type is BitstringType.STRING:
-        return ["".join((s_b, s_a)) for s_a, s_b in zip(strings_a, strings_b)]
+        return [
+            "".join((s_b, s_a))
+            for s_a, s_b in zip(cast(list[str], strings_a), cast(list[str], strings_b))
+        ]
     if bitstring_type is BitstringType.INT:
-        return [(s_b << length) + s_a for s_a, s_b in zip(strings_a, strings_b)]
+        return [
+            (s_b << length) + s_a
+            for s_a, s_b in zip(cast(list[int], strings_a), cast(list[int], strings_b))
+        ]
     if bitstring_type is BitstringType.BIT_ARRAY:
         return np.concatenate([strings_b, strings_a], axis=1)
 
