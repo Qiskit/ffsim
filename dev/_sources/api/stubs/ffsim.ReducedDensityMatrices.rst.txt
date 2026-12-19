@@ -1,0 +1,37 @@
+﻿ffsim.ReducedDensityMatrices
+============================
+
+.. currentmodule:: ffsim
+
+.. autoclass:: ReducedDensityMatrices
+   :show-inheritance:
+
+   
+   
+   .. rubric:: Attributes
+
+   .. autosummary::
+   
+      ~ReducedDensityMatrices.one_rdm
+      ~ReducedDensityMatrices.two_rdm
+
+   .. autoattribute:: one_rdm
+
+   .. autoattribute:: two_rdm
+   
+   
+
+   
+   
+   .. rubric:: Methods
+
+   .. autosummary::
+   
+      ~ReducedDensityMatrices.expectation
+      ~ReducedDensityMatrices.rotated
+
+   .. automethod:: expectation
+
+   .. automethod:: rotated
+   
+   
