@@ -1,5 +1,5 @@
 [build-system]
-requires = ["maturin>=1.0,<2.0"]
+requires = ["maturin>=1.9.0,<2.0"]
 build-backend = "maturin"
 
 [project]
@@ -8,9 +8,9 @@ requires-python = ">=3.11"
 version = "0.0.88.dev"
 description = "Faster simulation of fermionic quantum circuits."
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 classifiers = [
-    "License :: OSI Approved :: Apache Software License",
     "Programming Language :: Python",
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.11",
