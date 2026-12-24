@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2026.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -17,6 +19,7 @@ from typing import cast, overload
 import numpy as np
 import scipy.linalg
 
+from ffsim._dtype import as_complex_state_vector, as_double_precision
 from ffsim.gates.orbital_rotation import apply_orbital_rotation
 
 
@@ -55,13 +58,15 @@ def apply_quad_ham_evolution(
 
     .. math::
 
-        \exp\left(-i t \sum_{\sigma, ij}
-        \mathbf{M}^{(\sigma)}_{ij} a^\dagger_{\sigma, i} a_{\sigma, j}\right)
+        \exp\left(-i t \sum_{\substack{ij \\ \sigma}}
+        \mathbf{M}^{(\sigma)}_{ij} a^\dagger_{i\sigma} a_{j\sigma}\right)
 
     where each :math:`\mathbf{M}^{(\sigma)}` is a Hermitian matrix.
 
     Args:
-        vec: The state vector to be transformed.
+        vec: The state vector to be transformed. A ``complex64`` or ``complex128``
+            vector keeps its data type, and a real vector is promoted to the complex
+            data type of the same precision. See :doc:`/explanations/precision`.
         mat: The matrix :math:`\mathbf{M}` describing the quadratic Hamiltonian.
             You can pass either a single Numpy array specifying the Hamiltonian
             to use for both spin sectors, or you can pass a pair of Numpy arrays
@@ -75,9 +80,9 @@ def apply_quad_ham_evolution(
             and spin beta fermions.
         copy: Whether to copy the vector before operating on it.
 
-            - If `copy=True` then this function always returns a newly allocated
+            - If ``copy=True`` then this function always returns a newly allocated
               vector and the original vector is left untouched.
-            - If `copy=False` then this function may still return a newly allocated
+            - If ``copy=False`` then this function may still return a newly allocated
               vector, but the original vector may have its data overwritten.
               It is also possible that the original vector is returned,
               modified in-place.
@@ -85,12 +90,13 @@ def apply_quad_ham_evolution(
     Returns:
         The evolved state vector.
     """
-    if copy:
-        vec = vec.copy()
+    vec = as_complex_state_vector(vec, copy=copy)
 
-    if isinstance(nelec, int) or isinstance(mat, np.ndarray) and mat.ndim == 2:
+    if isinstance(nelec, int) or (isinstance(mat, np.ndarray) and mat.ndim == 2):
         # Spinless, or spinful with same matrix for each spin sector
-        evolution_mat = scipy.linalg.expm(-1j * time * cast(np.ndarray, mat))
+        evolution_mat = scipy.linalg.expm(
+            -1j * time * as_double_precision(cast(np.ndarray, mat))
+        )
         return apply_orbital_rotation(
             vec, evolution_mat, norb=norb, nelec=nelec, copy=False
         )
@@ -100,9 +106,9 @@ def apply_quad_ham_evolution(
     evolution_mat_a = None
     evolution_mat_b = None
     if mat_a is not None:
-        evolution_mat_a = scipy.linalg.expm(-1j * time * mat_a)
+        evolution_mat_a = scipy.linalg.expm(-1j * time * as_double_precision(mat_a))
     if mat_b is not None:
-        evolution_mat_b = scipy.linalg.expm(-1j * time * mat_b)
+        evolution_mat_b = scipy.linalg.expm(-1j * time * as_double_precision(mat_b))
     return apply_orbital_rotation(
         vec, (evolution_mat_a, evolution_mat_b), norb=norb, nelec=nelec, copy=False
     )

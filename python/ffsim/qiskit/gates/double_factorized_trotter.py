@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2024.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -27,7 +29,6 @@ from qiskit.circuit.library import GlobalPhaseGate
 
 from ffsim.hamiltonians import DoubleFactorizedHamiltonian
 from ffsim.qiskit.gates.diag_coulomb import DiagCoulombEvolutionJW
-from ffsim.qiskit.gates.num_op_sum import NumOpSumEvolutionJW
 from ffsim.qiskit.gates.orbital_rotation import OrbitalRotationJW
 from ffsim.trotter._util import simulate_trotter_step_iterator
 
@@ -35,8 +36,8 @@ from ffsim.trotter._util import simulate_trotter_step_iterator
 class SimulateTrotterDoubleFactorizedJW(Gate):
     r"""Trotter time evolution of double-factorized Hamiltonian, Jordan-Wigner.
 
-    This gate assumes that qubits are ordered such that the first `norb` qubits
-    correspond to the alpha orbitals and the last `norb` qubits correspond to the
+    This gate assumes that qubits are ordered such that the first ``norb`` qubits
+    correspond to the alpha orbitals and the last ``norb`` qubits correspond to the
     beta orbitals.
     """
 
@@ -47,6 +48,7 @@ class SimulateTrotterDoubleFactorizedJW(Gate):
         *,
         n_steps: int = 1,
         order: int = 0,
+        tol: float = 1e-12,
         label: str | None = None,
     ):
         r"""Create double-factorized Trotter evolution gate.
@@ -57,6 +59,8 @@ class SimulateTrotterDoubleFactorizedJW(Gate):
             time: The evolution time.
             n_steps: The number of Trotter steps.
             order: The order of the Trotter decomposition.
+            tol: Tolerance for the Givens decomposition of the orbital rotations.
+                Matrix entries smaller than this value will be treated as equal to zero.
             label: The label of the gate.
         """
         if order < 0:
@@ -67,11 +71,12 @@ class SimulateTrotterDoubleFactorizedJW(Gate):
         self.time = time
         self.n_steps = n_steps
         self.order = order
+        self.tol = tol
         super().__init__("df_trotter_jw", 2 * self.hamiltonian.norb, [], label=label)
 
     def _define(self):
         """Gate decomposition."""
-        qubits = QuantumRegister(self.num_qubits)
+        qubits = QuantumRegister(self.num_qubits, name="q")
         self.definition = QuantumCircuit.from_instructions(
             _simulate_trotter_double_factorized(
                 qubits,
@@ -79,6 +84,7 @@ class SimulateTrotterDoubleFactorizedJW(Gate):
                 time=self.time,
                 n_steps=self.n_steps,
                 order=self.order,
+                tol=self.tol,
             ),
             qubits=qubits,
         )
@@ -90,61 +96,58 @@ def _simulate_trotter_double_factorized(
     time: float,
     n_steps: int = 1,
     order: int = 0,
+    tol: float = 1e-12,
 ) -> Iterator[CircuitInstruction]:
     if n_steps == 0:
         return
 
-    one_body_energies, one_body_basis_change = scipy.linalg.eigh(
-        hamiltonian.one_body_tensor
-    )
     step_time = time / n_steps
-
     current_basis = np.eye(hamiltonian.norb, dtype=complex)
     for _ in range(n_steps):
         current_basis = yield from _simulate_trotter_step_double_factorized(
             qubits,
             current_basis,
-            one_body_energies,
-            one_body_basis_change,
+            hamiltonian.one_body_tensor,
             hamiltonian.diag_coulomb_mats,
             hamiltonian.orbital_rotations,
             step_time,
             norb=hamiltonian.norb,
             order=order,
             z_representation=hamiltonian.z_representation,
+            tol=tol,
         )
-    yield CircuitInstruction(OrbitalRotationJW(hamiltonian.norb, current_basis), qubits)
+    if not np.all(np.diagonal(current_basis) == 1):
+        yield CircuitInstruction(
+            OrbitalRotationJW(hamiltonian.norb, current_basis, tol=tol), qubits
+        )
     yield CircuitInstruction(GlobalPhaseGate(-time * hamiltonian.constant), [])
 
 
 def _simulate_trotter_step_double_factorized(
     qubits: Sequence[Qubit],
     current_basis: np.ndarray,
-    one_body_energies: np.ndarray,
-    one_body_basis_change: np.ndarray,
+    one_body_tensor: np.ndarray,
     diag_coulomb_mats: np.ndarray,
     orbital_rotations: np.ndarray,
     time: float,
     norb: int,
     order: int,
     z_representation: bool,
+    tol: float = 1e-12,
 ) -> Generator[CircuitInstruction, None, np.ndarray]:
     for term_index, time in simulate_trotter_step_iterator(
         1 + len(diag_coulomb_mats), time, order
     ):
         if term_index == 0:
-            yield CircuitInstruction(
-                OrbitalRotationJW(norb, one_body_basis_change.T.conj() @ current_basis),
-                qubits,
+            current_basis = (
+                scipy.linalg.expm(-1j * time * one_body_tensor) @ current_basis
             )
-            yield CircuitInstruction(
-                NumOpSumEvolutionJW(norb, coeffs=one_body_energies, time=time), qubits
-            )
-            current_basis = one_body_basis_change
         else:
             orbital_rotation = orbital_rotations[term_index - 1]
             yield CircuitInstruction(
-                OrbitalRotationJW(norb, orbital_rotation.T.conj() @ current_basis),
+                OrbitalRotationJW(
+                    norb, orbital_rotation.T.conj() @ current_basis, tol=tol
+                ),
                 qubits,
             )
             yield CircuitInstruction(

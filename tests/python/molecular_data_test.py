@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2024.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -65,11 +67,43 @@ def test_molecular_data_no_sym():
     assert mol_data.orbital_symmetries is None
 
 
-def test_molecular_data_run_methods():
+def test_mole_geometry(tmp_path: pathlib.Path):
+    """Test that the mole property reproduces the original geometry."""
+    for unit in ["Angstrom", "Bohr"]:
+        mol = pyscf.gto.Mole()
+        mol.build(
+            atom=[("O", (0, 0, 0.1)), ("H", (0, 1.4, -0.9)), ("H", (0, -1.4, -0.9))],
+            unit=unit,
+            basis="sto-6g",
+        )
+        scf = pyscf.scf.RHF(mol).run()
+        mol_data = ffsim.MolecularData.from_scf(scf)
+        ffsim.to_json(mol_data, tmp_path / "test.json")
+        loaded_mol_data = ffsim.from_json(tmp_path / "test.json")
+        for data in [mol_data, loaded_mol_data]:
+            np.testing.assert_allclose(data.mole.atom_coords(), mol.atom_coords())
+            np.testing.assert_allclose(data.mole.energy_nuc(), mol.energy_nuc())
+
+
+def test_mole_charge(tmp_path: pathlib.Path):
+    """Test that the mole property reproduces the original charge."""
+    mol = pyscf.gto.Mole()
+    mol.build(atom=[("O", (0, 0, 0)), ("H", (0, 0, 0.97))], charge=-1, basis="sto-6g")
+    scf = pyscf.scf.RHF(mol).run()
+    mol_data = ffsim.MolecularData.from_scf(scf)
+    ffsim.to_json(mol_data, tmp_path / "test.json")
+    loaded_mol_data = ffsim.from_json(tmp_path / "test.json")
+    for data in [mol_data, loaded_mol_data]:
+        assert data.charge == -1
+        assert data.mole.charge == -1
+        assert data.mole.nelec == mol.nelec
+
+
+def test_molecular_data_run_methods_closed_shell():
     # Build N2 molecule
     mol = pyscf.gto.Mole()
     mol.build(
-        atom=[["N", (0, 0, 0)], ["N", (1.0, 0, 0)]],
+        atom=[["N", (0, 0, -0.5)], ["N", (0, 0, 0.5)]],
         basis="sto-6g",
         symmetry="Dooh",
     )
@@ -78,7 +112,7 @@ def test_molecular_data_run_methods():
     n_frozen = pyscf.data.elements.chemcore(mol)
     active_space = range(n_frozen, mol.nao_nr())
 
-    # Get molecular data and Hamiltonian
+    # Get molecular data
     scf = pyscf.scf.RHF(mol).run()
     mol_data = ffsim.MolecularData.from_scf(scf, active_space=active_space)
 
@@ -89,6 +123,7 @@ def test_molecular_data_run_methods():
     mol_data.run_sci()
     mol_data.run_fci()
 
+    # Check values
     assert isinstance(mol_data.mp2_energy, float)
     np.testing.assert_allclose(mol_data.mp2_energy, -108.58852784026)
     assert isinstance(mol_data.ccsd_energy, float)
@@ -101,11 +136,48 @@ def test_molecular_data_run_methods():
     np.testing.assert_allclose(mol_data.fci_energy, -108.595987350986)
 
 
+def test_molecular_data_run_methods_open_shell():
+    # Build hydrogen chain
+    length = 5
+    bond_distance = 1.0
+    mol = pyscf.gto.Mole()
+    mol.build(
+        atom=[("H", (i * bond_distance, 0, 0)) for i in range(length)],
+        basis="sto-6g",
+        symmetry="Dooh",
+        spin=length % 2,
+        verbose=0,
+    )
+
+    # Get molecular data
+    scf = pyscf.scf.ROHF(mol).run()
+    mol_data = ffsim.MolecularData.from_scf(scf)
+
+    # Run calculations
+    mol_data.run_mp2()
+    mol_data.run_ccsd()
+    mol_data.run_cisd()
+    mol_data.run_sci()
+    mol_data.run_fci()
+
+    # Check values
+    assert isinstance(mol_data.mp2_energy, float)
+    np.testing.assert_allclose(mol_data.mp2_energy, -2.6414554868723963)
+    assert isinstance(mol_data.ccsd_energy, float)
+    np.testing.assert_allclose(mol_data.ccsd_energy, -2.672451550833221)
+    assert isinstance(mol_data.cisd_energy, float)
+    np.testing.assert_allclose(mol_data.cisd_energy, -2.670338179099809)
+    assert isinstance(mol_data.sci_energy, float)
+    np.testing.assert_allclose(mol_data.sci_energy, -2.6729872478960024)
+    assert isinstance(mol_data.fci_energy, float)
+    np.testing.assert_allclose(mol_data.fci_energy, -2.6729872479199814)
+
+
 def test_json_closed_shell(tmp_path: pathlib.Path):
     """Test saving to and loading from JSON for a closed-shell molecule."""
     mol = pyscf.gto.Mole()
     mol.build(
-        atom=[("N", (0, 0, 0)), ("N", (1.0, 0, 0))],
+        atom=[("N", (0, 0, -0.5)), ("N", (0, 0, 0.5))],
         basis="sto-6g",
         symmetry="Dooh",
     )
@@ -121,8 +193,8 @@ def test_json_closed_shell(tmp_path: pathlib.Path):
     mol_data.dmrg_energy = 1.2345
 
     for compression in [None, "gzip", "bz2", "lzma"]:
-        mol_data.to_json(tmp_path / "test.json", compression=compression)
-        loaded_mol_data = ffsim.MolecularData.from_json(
+        ffsim.to_json(mol_data, tmp_path / "test.json", compression=compression)
+        loaded_mol_data = ffsim.from_json(
             tmp_path / "test.json", compression=compression
         )
         _assert_mol_data_equal(loaded_mol_data, mol_data)
@@ -152,8 +224,8 @@ def test_json_open_shell(tmp_path: pathlib.Path):
     mol_data.run_fci(store_fci_vec=True)
 
     for compression in [None, "gzip", "bz2", "lzma"]:
-        mol_data.to_json(tmp_path / "test.json", compression=compression)
-        loaded_mol_data = ffsim.MolecularData.from_json(
+        ffsim.to_json(mol_data, tmp_path / "test.json", compression=compression)
+        loaded_mol_data = ffsim.from_json(
             tmp_path / "test.json", compression=compression
         )
         _assert_mol_data_equal(loaded_mol_data, mol_data)
@@ -172,8 +244,27 @@ def test_json_atom(tmp_path: pathlib.Path):
     mol_data = ffsim.MolecularData.from_scf(scf, active_space=active_space)
 
     for compression in [None, "gzip", "bz2", "lzma"]:
-        mol_data.to_json(tmp_path / "test.json", compression=compression)
-        loaded_mol_data = ffsim.MolecularData.from_json(
+        ffsim.to_json(mol_data, tmp_path / "test.json", compression=compression)
+        loaded_mol_data = ffsim.from_json(
+            tmp_path / "test.json", compression=compression
+        )
+        _assert_mol_data_equal(loaded_mol_data, mol_data)
+
+
+def test_json_basis_dict(tmp_path: pathlib.Path):
+    """Test saving to and loading from JSON with a per-element basis."""
+    mol = pyscf.gto.Mole()
+    mol.build(
+        atom="""O 0 0 0; H  0 1 0; H 0 0 1""",
+        basis={"O": "sto-6g", "H": "sto-3g"},
+    )
+    scf = pyscf.scf.RHF(mol).run()
+    mol_data = ffsim.MolecularData.from_scf(scf)
+    assert mol_data.basis == {"O": "sto-6g", "H": "sto-3g"}
+
+    for compression in [None, "gzip", "bz2", "lzma"]:
+        ffsim.to_json(mol_data, tmp_path / "test.json", compression=compression)
+        loaded_mol_data = ffsim.from_json(
             tmp_path / "test.json", compression=compression
         )
         _assert_mol_data_equal(loaded_mol_data, mol_data)
@@ -183,7 +274,7 @@ def test_fcidump(tmp_path: pathlib.Path):
     """Test saving to and loading from FCIDUMP."""
     mol = pyscf.gto.Mole()
     mol.build(
-        atom=[["N", (0, 0, 0)], ["N", (1.0, 0, 0)]],
+        atom=[["N", (0, 0, -0.5)], ["N", (0, 0, 0.5)]],
         basis="sto-6g",
         symmetry="Dooh",
         spin=0,

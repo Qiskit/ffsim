@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -17,8 +19,9 @@ from typing import cast, overload
 
 import numpy as np
 
+from ffsim._cistring import gen_occslst
+from ffsim._dtype import as_complex_state_vector, as_double_precision
 from ffsim._lib import apply_num_op_sum_evolution_in_place
-from ffsim.cistring import gen_occslst
 from ffsim.gates.orbital_rotation import apply_orbital_rotation
 
 
@@ -78,15 +81,18 @@ def apply_num_op_sum_evolution(
     .. math::
 
         \mathcal{U}
-        \exp\left(-i t \sum_{\sigma, i} \lambda^{(\sigma)}_i n_{\sigma, i}\right)
+        \exp\left(-i t \sum_{i \sigma}
+        \lambda^{(\sigma)}_i n_{i\sigma}\right)
         \mathcal{U}^\dagger
 
-    where :math:`n_{\sigma, i}` denotes the number operator on orbital :math:`i`
+    where :math:`n_{i\sigma}` denotes the number operator on orbital :math:`i`
     with spin :math:`\sigma`, the :math:`\lambda_i` are real numbers, and
     :math:`\mathcal{U}` is an optional orbital rotation.
 
     Args:
-        vec: The state vector to be transformed.
+        vec: The state vector to be transformed. A ``complex64`` or ``complex128``
+            vector keeps its data type, and a real vector is promoted to the complex
+            data type of the same precision. See :doc:`/explanations/precision`.
         coeffs: The coefficients of the linear combination.
             You can pass either a single Numpy array specifying the coefficients
             to apply to both spin sectors, or you can pass a pair of Numpy arrays
@@ -108,9 +114,9 @@ def apply_num_op_sum_evolution(
             spin sector.
         copy: Whether to copy the vector before operating on it.
 
-            - If `copy=True` then this function always returns a newly allocated
+            - If ``copy=True`` then this function always returns a newly allocated
               vector and the original vector is left untouched.
-            - If `copy=False` then this function may still return a newly allocated
+            - If ``copy=False`` then this function may still return a newly allocated
               vector, but the original vector may have its data overwritten.
               It is also possible that the original vector is returned,
               modified in-place.
@@ -118,8 +124,7 @@ def apply_num_op_sum_evolution(
     Returns:
         The evolved state vector.
     """
-    if copy:
-        vec = vec.copy()
+    vec = as_complex_state_vector(vec, copy=copy)
     if isinstance(nelec, int):
         return _apply_num_op_sum_evolution_spinless(
             vec=vec,
@@ -147,7 +152,7 @@ def _apply_num_op_sum_evolution_spinless(
     nelec: int,
     orbital_rotation: np.ndarray | None,
 ) -> np.ndarray:
-    phases = np.exp(-1j * time * coeffs)
+    phases = np.exp(-1j * time * as_double_precision(coeffs))
     occupations = gen_occslst(range(norb), nelec)
     if orbital_rotation is not None:
         vec = apply_orbital_rotation(
@@ -222,14 +227,14 @@ def _get_phases(
     coeffs: np.ndarray | tuple[np.ndarray | None, np.ndarray | None], time: float
 ) -> tuple[np.ndarray | None, np.ndarray | None]:
     if isinstance(coeffs, np.ndarray):
-        phases = np.exp(-1j * time * coeffs)
+        phases = np.exp(-1j * time * as_double_precision(coeffs))
         return phases, phases
     else:
         coeffs_a, coeffs_b = coeffs
         phases_a = None
         phases_b = None
         if coeffs_a is not None:
-            phases_a = np.exp(-1j * time * coeffs_a)
+            phases_a = np.exp(-1j * time * as_double_precision(coeffs_a))
         if coeffs_b is not None:
-            phases_b = np.exp(-1j * time * coeffs_b)
+            phases_b = np.exp(-1j * time * as_double_precision(coeffs_b))
         return phases_a, phases_b

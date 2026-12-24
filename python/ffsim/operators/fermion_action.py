@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -12,9 +14,18 @@
 
 from typing import NamedTuple
 
+from ffsim.serialization import _register_serializable
 
+
+@_register_serializable(name="ffsim.FermionAction")
 class FermionAction(NamedTuple):
-    """A fermionic action."""
+    """A fermionic action.
+
+    Args:
+        action: ``False`` = destroy (annihilate), ``True`` = create
+        spin: ``False`` = alpha (spin up), ``True`` = beta (spin down)
+        orb: Index of the orbital to act on
+    """
 
     action: bool  # False = destroy (annihilate), True = create
     spin: bool  # False = alpha, True = beta

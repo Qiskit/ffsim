@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -17,11 +19,12 @@ import math
 import numpy as np
 import scipy.sparse.linalg
 
+from ffsim._cistring import gen_occslst, make_strings
+from ffsim._dtype import as_double_precision
 from ffsim._lib import (
     contract_diag_coulomb_into_buffer_num_rep,
     contract_diag_coulomb_into_buffer_z_rep,
 )
-from ffsim.cistring import gen_occslst, make_strings
 from ffsim.gates.orbital_rotation import apply_orbital_rotation
 
 
@@ -52,9 +55,10 @@ def contract_diag_coulomb(
 
     .. math::
 
-        \sum_{i, j, \sigma, \tau} Z^{(\sigma \tau)}_{ij} n_{\sigma, i} n_{\tau, j} / 2
+        \sum_{\substack{ij \\ \sigma \tau}}
+        Z^{(\sigma \tau)}_{ij} n_{i\sigma} n_{j\tau} / 2
 
-    where :math:`n_{\sigma, i}` denotes the number operator on orbital :math:`i`
+    where :math:`n_{i\sigma}` denotes the number operator on orbital :math:`i`
     with spin :math:`\sigma` and :math:`Z^{(\sigma \tau)}` is a real-valued matrix
 
     Args:
@@ -107,13 +111,16 @@ def _get_mats(
     mat_ab: np.ndarray | None
     mat_bb: np.ndarray | None
     if isinstance(mat, np.ndarray):
+        mat = as_double_precision(mat)
         mat_aa, mat_ab = mat, mat
         if not z_representation:
             mat_aa = mat_aa.copy()
             mat_aa[np.diag_indices(norb)] *= 0.5
         return mat_aa, mat_ab, mat_aa
     else:
-        mat_aa, mat_ab, mat_bb = mat
+        mat_aa, mat_ab, mat_bb = (
+            None if m is None else as_double_precision(m) for m in mat
+        )
         if mat_aa is None:
             mat_aa = np.zeros((norb, norb))
         elif not z_representation:
@@ -208,10 +215,11 @@ def diag_coulomb_linop(
     .. math::
 
         \mathcal{U}
-        (\sum_{i, j, \sigma, \tau} Z^{(\sigma \tau)}_{ij} n_{\sigma, i} n_{\tau, j} / 2)
+        (\sum_{\substack{ij \\ \sigma \tau}}
+        Z^{(\sigma \tau)}_{ij} n_{i\sigma} n_{j\tau} / 2)
         \mathcal{U}^\dagger
 
-    where :math:`n_{\sigma, i}` denotes the number operator on orbital :math:`i`
+    where :math:`n_{i\sigma}` denotes the number operator on orbital :math:`i`
     with spin :math:`\sigma`, :math:`Z^{(\sigma \tau)}` is a real-valued matrix,
     and :math:`\mathcal{U}` is an optional orbital rotation.
 
@@ -242,11 +250,13 @@ def diag_coulomb_linop(
 
     def matvec(vec):
         if orbital_rotation is not None:
+            # astype always copies, so the in-place rotation can't modify the input
             vec = apply_orbital_rotation(
-                vec,
+                vec.astype(np.complex128),
                 _conjugate_orbital_rotation(orbital_rotation),
                 norb,
                 nelec,
+                copy=False,
             )
         vec = contract_diag_coulomb(
             vec,

@@ -9,18 +9,14 @@ name = "ffsim"
 crate-type = ["cdylib"]
 
 [dependencies]
-rayon = "1.11"
-blas = "0.23"
-ndarray = { version = "0.15", features = ["rayon"] }
-blas-src = { version = "0.14" }
+ndarray = { version = "0.17", features = ["rayon"] }
+num-complex = "0.4"
+num-integer = "0.1"
+num-traits = "0.2"
 numpy = "0.27"
 pyo3 = { version = "0.27", features = [
     "extension-module",
     "num-complex",
-    "abi3-py310",
+    "abi3-py311",
 ] }
-num-integer = "0.1"
-
-[target.'cfg(target_os = "linux")'.dependencies]
-blas-src = { version = "0.14", features = ["openblas"] }
-openblas-src = { version = "0.10", features = ["system"] }
+rayon = "1.11"

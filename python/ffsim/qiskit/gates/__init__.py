@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2024.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -14,9 +16,15 @@ from ffsim.qiskit.gates.diag_coulomb import (
     DiagCoulombEvolutionJW,
     DiagCoulombEvolutionSpinlessJW,
 )
-from ffsim.qiskit.gates.diag_coulomb_trotter import SimulateTrotterDiagCoulombSplitOpJW
+from ffsim.qiskit.gates.diag_coulomb_trotter_split_op import (
+    SimulateTrotterDiagCoulombSplitOpJW,
+)
 from ffsim.qiskit.gates.double_factorized_trotter import (
     SimulateTrotterDoubleFactorizedJW,
+)
+from ffsim.qiskit.gates.fermionic_fft import (
+    FermionicFFTJW,
+    FermionicFFTSpinlessJW,
 )
 from ffsim.qiskit.gates.givens_ansatz import (
     GivensAnsatzOpJW,
@@ -46,6 +54,8 @@ from ffsim.qiskit.gates.ucj import (
 __all__ = [
     "DiagCoulombEvolutionJW",
     "DiagCoulombEvolutionSpinlessJW",
+    "FermionicFFTJW",
+    "FermionicFFTSpinlessJW",
     "GivensAnsatzOpJW",
     "GivensAnsatzOpSpinlessJW",
     "NumNumAnsatzOpSpinBalancedJW",

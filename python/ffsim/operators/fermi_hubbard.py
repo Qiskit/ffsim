@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2024.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -32,13 +34,13 @@ def fermi_hubbard_1d(
 
     .. math::
 
-        H = -t \sum_{\sigma, \braket{pq}}
-        (a^\dagger_{\sigma, p} a_{\sigma, q} + a^\dagger_{\sigma, q} a_{\sigma, p})
-        + U \sum_p n_{\alpha, p} n_{\beta, p}
-        - \mu \sum_p (n_{\alpha, p} + n_{\beta, p})
-        + V \sum_{\sigma \tau, \braket{pq}} n_{\sigma, p} n_{\tau, q}
+        H = -t \sum_{\substack{\braket{pq} \\ \sigma}}
+        (a^\dagger_{p\sigma} a_{q\sigma} + a^\dagger_{q\sigma} a_{p\sigma})
+        + U \sum_p n_{p\alpha} n_{p\beta}
+        - \mu \sum_p (n_{p\alpha} + n_{p\beta})
+        + V \sum_{\substack{\braket{pq} \\ \sigma \tau}} n_{p\sigma} n_{q\tau}
 
-    where :math:`n_{\sigma, p} = a_{\sigma, p}^\dagger a_{\sigma, p}` is the number
+    where :math:`n_{p\sigma} = a_{p\sigma}^\dagger a_{p\sigma}` is the number
     operator on orbital :math:`p` with spin :math:`\sigma` and the index
     :math:`\braket{pq}` runs over pairs of orbitals :math:`p` and :math:`q` that are
     connected on the line. If periodic boundary conditions are chosen, then the first
@@ -54,7 +56,7 @@ def fermi_hubbard_1d(
     "ring with two edges".
 
     References:
-        - `The Hubbard Model`_
+        - `Arovas et al., "The Hubbard Model" (2022)`_
 
     Args:
         norb: The number of spatial orbitals :math:`N`.
@@ -68,7 +70,7 @@ def fermi_hubbard_1d(
     Returns:
         The one-dimensional Fermi-Hubbard model Hamiltonian.
 
-    .. _The Hubbard Model: https://doi.org/10.1146/annurev-conmatphys-031620-102024
+    .. _Arovas et al., "The Hubbard Model" (2022): https://doi.org/10.1146/annurev-conmatphys-031620-102024
     """
     coeffs: dict[tuple[tuple[bool, bool, int], ...], complex] = defaultdict(float)
 
@@ -119,13 +121,13 @@ def fermi_hubbard_2d(
 
     .. math::
 
-        H = -t \sum_{\sigma, \braket{pq}}
-        (a^\dagger_{\sigma, p} a_{\sigma, q} + a^\dagger_{\sigma, q} a_{\sigma, p})
-        + U \sum_p n_{\alpha, p} n_{\beta, p}
-        - \mu \sum_p (n_{\alpha, p} + n_{\beta, p})
-        + V \sum_{\sigma \tau, \braket{pq}} n_{\sigma, p} n_{\tau, q}
+        H = -t \sum_{\substack{\braket{pq} \\ \sigma}}
+        (a^\dagger_{p\sigma} a_{q\sigma} + a^\dagger_{q\sigma} a_{p\sigma})
+        + U \sum_p n_{p\alpha} n_{p\beta}
+        - \mu \sum_p (n_{p\alpha} + n_{p\beta})
+        + V \sum_{\substack{\braket{pq} \\ \sigma \tau}} n_{p\sigma} n_{q\tau}
 
-    where :math:`n_{\sigma, p} = a_{\sigma, p}^\dagger a_{\sigma, p}` is the number
+    where :math:`n_{p\sigma} = a_{p\sigma}^\dagger a_{p\sigma}` is the number
     operator on orbital :math:`p` with spin :math:`\sigma` and the index
     :math:`\braket{pq}` runs over pairs of orbitals :math:`p` and :math:`q` that are
     connected on the lattice. If periodic boundary conditions are chosen, then
@@ -135,7 +137,7 @@ def fermi_hubbard_2d(
     the connection along that dimension to be counted twice.
 
     References:
-        - `The Hubbard Model`_
+        - `Arovas et al., "The Hubbard Model" (2022)`_
 
     Args:
         norb_x: The number of spatial orbitals in the x-direction :math:`N_x`.
@@ -146,14 +148,14 @@ def fermi_hubbard_2d(
         nearest_neighbor_interaction: The nearest-neighbor interaction strength
             :math:`V`.
         periodic: Whether to use periodic boundary conditions in all dimensions.
-            This argument overrides the `periodic_x` and `periodic_y` arguments.
+            This argument overrides the ``periodic_x`` and ``periodic_y`` arguments.
         periodic_x: Whether to use periodic boundary conditions in the X dimension.
         periodic_y: Whether to use periodic boundary conditions in the Y dimension.
 
     Returns:
         The two-dimensional Fermi-Hubbard model Hamiltonian.
 
-    .. _The Hubbard Model: https://doi.org/10.1146/annurev-conmatphys-031620-102024
+    .. _Arovas et al., "The Hubbard Model" (2022): https://doi.org/10.1146/annurev-conmatphys-031620-102024
     """
     coeffs: dict[tuple[tuple[bool, bool, int], ...], complex] = defaultdict(float)
 

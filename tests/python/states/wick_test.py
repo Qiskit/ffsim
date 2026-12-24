@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -20,6 +22,8 @@ import scipy.sparse.linalg
 import ffsim
 from ffsim.states.wick import expectation_one_body_power, expectation_one_body_product
 
+RNG = np.random.default_rng(312667529368813433856332789101495122132)
+
 
 @pytest.mark.parametrize(
     "norb, occupied_orbitals",
@@ -35,15 +39,13 @@ def test_expectation_product(norb: int, occupied_orbitals: tuple[list[int], list
     nelec = len(occ_a), len(occ_b)
     dim = ffsim.dim(norb, nelec)
 
-    rng = np.random.default_rng()
-
     # generate random one-body tensors
     n_tensors = 6
     one_body_tensors = []
     linops = []
     for _ in range(n_tensors):
-        one_body_tensor = rng.standard_normal((norb, norb)).astype(complex)
-        one_body_tensor += 1j * rng.standard_normal((norb, norb))
+        one_body_tensor = RNG.standard_normal((norb, norb)).astype(complex)
+        one_body_tensor += 1j * RNG.standard_normal((norb, norb))
         linop = ffsim.contract.one_body_linop(one_body_tensor, norb=norb, nelec=nelec)
         one_body_tensors.append(
             scipy.linalg.block_diag(one_body_tensor, one_body_tensor)
@@ -51,7 +53,7 @@ def test_expectation_product(norb: int, occupied_orbitals: tuple[list[int], list
         linops.append(linop)
 
     # generate a random Slater determinant
-    orbital_rotation = ffsim.random.random_unitary(norb, seed=rng)
+    orbital_rotation = ffsim.random.random_unitary(norb, seed=RNG)
     rdm = scipy.linalg.block_diag(
         *ffsim.slater_determinant_rdms(
             norb, occupied_orbitals, orbital_rotation=orbital_rotation
@@ -82,16 +84,14 @@ def test_expectation_power():
     nelec = len(occ_a), len(occ_b)
     dim = ffsim.dim(norb, nelec)
 
-    rng = np.random.default_rng()
-
     # generate a random one-body tensor
-    one_body_tensor = rng.standard_normal((norb, norb)).astype(complex)
-    one_body_tensor += 1j * rng.standard_normal((norb, norb))
+    one_body_tensor = RNG.standard_normal((norb, norb)).astype(complex)
+    one_body_tensor += 1j * RNG.standard_normal((norb, norb))
     linop = ffsim.contract.one_body_linop(one_body_tensor, norb=norb, nelec=nelec)
     one_body_tensor = scipy.linalg.block_diag(one_body_tensor, one_body_tensor)
 
     # generate a random Slater determinant
-    orbital_rotation = ffsim.random.random_unitary(norb, seed=rng)
+    orbital_rotation = ffsim.random.random_unitary(norb, seed=RNG)
     rdm = scipy.linalg.block_diag(
         *ffsim.slater_determinant_rdms(
             norb, occupied_orbitals, orbital_rotation=orbital_rotation

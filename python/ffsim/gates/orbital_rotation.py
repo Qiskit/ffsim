@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -19,8 +21,9 @@ from typing import cast, overload
 import numpy as np
 from pyscf.fci import cistring
 
+from ffsim._dtype import as_complex_state_vector
 from ffsim._lib import apply_givens_rotation_in_place, apply_phase_shift_in_place
-from ffsim.linalg import GivensRotation, givens_decomposition
+from ffsim.linalg import givens_decomposition
 
 
 @overload
@@ -55,7 +58,7 @@ def apply_orbital_rotation(
 
     .. math::
 
-        a^\dagger_{\sigma, i} \mapsto \sum_{j} U^{(\sigma)}_{ji} a^\dagger_{\sigma, j}
+        a^\dagger_{i\sigma} \mapsto \sum_{j} U^{(\sigma)}_{ji} a^\dagger_{j\sigma}
 
     where :math:`U^{(\sigma)}` is a unitary matrix representing the action of the
     orbital rotation on spin sector :math:`\sigma`.
@@ -65,10 +68,12 @@ def apply_orbital_rotation(
 
         \prod_{\sigma}
         \exp\left(\sum_{ij}
-        \log(U^{(\sigma)})_{ij} a^\dagger_{\sigma, i} a_{\sigma, j}\right)
+        \log(U^{(\sigma)})_{ij} a^\dagger_{i\sigma} a_{j\sigma}\right)
 
     Args:
-        vec: The state vector to be transformed.
+        vec: The state vector to be transformed. A ``complex64`` or ``complex128``
+            vector keeps its data type, and a real vector is promoted to the complex
+            data type of the same precision. See :doc:`/explanations/precision`.
         mat: The unitary matrix :math:`U` describing the orbital rotation.
             You can pass either a single Numpy array specifying the orbital rotation
             to apply to both spin sectors, or you can pass a pair of Numpy arrays
@@ -82,9 +87,9 @@ def apply_orbital_rotation(
             and spin beta fermions.
         copy: Whether to copy the vector before operating on it.
 
-            - If `copy=True` then this function always returns a newly allocated
+            - If ``copy=True`` then this function always returns a newly allocated
               vector and the original vector is left untouched.
-            - If `copy=False` then this function may still return a newly allocated
+            - If ``copy=False`` then this function may still return a newly allocated
               vector, but the original vector may have its data overwritten.
               It is also possible that the original vector is returned,
               modified in-place.
@@ -92,8 +97,7 @@ def apply_orbital_rotation(
     Returns:
         The rotated vector.
     """
-    if copy:
-        vec = vec.copy()
+    vec = as_complex_state_vector(vec, copy=copy)
     if isinstance(nelec, int):
         return _apply_orbital_rotation_spinless(vec, cast(np.ndarray, mat), norb, nelec)
     return _apply_orbital_rotation_spinful(vec, mat, norb, nelec)
@@ -157,8 +161,8 @@ def _apply_orbital_rotation_spinful(
 def _get_givens_decomposition(
     mat: np.ndarray | tuple[np.ndarray | None, np.ndarray | None],
 ) -> tuple[
-    tuple[list[GivensRotation], np.ndarray] | None,
-    tuple[list[GivensRotation], np.ndarray] | None,
+    tuple[list[tuple[float, complex, int, int]], np.ndarray] | None,
+    tuple[list[tuple[float, complex, int, int]], np.ndarray] | None,
 ]:
     if isinstance(mat, np.ndarray) and mat.ndim == 2:
         decomp = givens_decomposition(mat)
@@ -209,7 +213,7 @@ def _zero_one_subspace_indices(
     indices = np.argsort(strings)
     n00 = math.comb(norb - 2, nocc)
     n11 = math.comb(norb - 2, nocc - 2) if nocc >= 2 else 0
-    return indices[n00 : len(indices) - n11].astype(np.uint, copy=False)
+    return indices[n00 : len(indices) - n11].astype(np.uintp, copy=False)
 
 
 @cache
@@ -223,7 +227,7 @@ def _one_subspace_indices(
     n0 = math.comb(norb, nocc)
     if nocc >= len(target_orbs):
         n0 -= math.comb(norb - len(target_orbs), nocc - len(target_orbs))
-    return indices[n0:].astype(np.uint, copy=False)
+    return indices[n0:].astype(np.uintp, copy=False)
 
 
 @cache

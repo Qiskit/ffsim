@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -438,7 +440,7 @@ def test_spinful_to_spinless_vec_rdm(norb: int, nelec: tuple[int, int]):
 )
 def test_spinful_to_spinless_rdm_energy(norb: int, nelec: tuple[int, int]):
     """Test converting RDMs to spinless format preserves energy."""
-    mol_ham = ffsim.random.random_molecular_hamiltonian(norb, nelec)
+    mol_ham = ffsim.random.random_molecular_hamiltonian(norb, seed=RNG)
     linop = ffsim.linear_operator(mol_ham, norb=norb, nelec=nelec)
     vec = ffsim.random.random_state_vector(ffsim.dim(norb, nelec), seed=RNG)
     energy = np.vdot(vec, linop @ vec)
@@ -454,10 +456,11 @@ def test_spinful_to_spinless_rdm_energy(norb: int, nelec: tuple[int, int]):
     rdm1, rdm2 = ffsim.rdms(vec, norb=norb, nelec=nelec, rank=2, spin_summed=False)
     rdm1_spinless = ffsim.spinful_to_spinless_rdm1(*rdm1)
     rdm2_spinless = ffsim.spinful_to_spinless_rdm2(*rdm2)
+    mol_ham_spinless = mol_ham.to_spinless()
     energy_spinless = (
-        np.einsum("pq,pq->", rdm1_spinless, mol_ham.one_body_tensor_spinless)
+        np.einsum("pq,pq->", rdm1_spinless, mol_ham_spinless.one_body_tensor)
         + 0.5
-        * np.einsum("pqrs,pqrs->", rdm2_spinless, mol_ham.two_body_tensor_spinless)
+        * np.einsum("pqrs,pqrs->", rdm2_spinless, mol_ham_spinless.two_body_tensor)
         + mol_ham.constant
     )
     np.testing.assert_allclose(energy_spinless, energy, atol=1e-8)

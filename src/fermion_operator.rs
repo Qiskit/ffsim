@@ -1,20 +1,21 @@
+// This code is a Qiskit project.
+//
 // (C) Copyright IBM 2023
 //
 // This code is licensed under the Apache License, Version 2.0. You may
-// obtain a copy of this license in the LICENSE.txt file in the root directory
+// obtain a copy of this license in the LICENSE file in the root directory
 // of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 //
 // Any modifications or derivative works of this code must retain this
 // copyright notice, and modified files need to carry a notice indicating
 // that they have been altered from the originals.
 
-use num_integer::binomial;
+use num_integer::gcd;
 use numpy::Complex64;
 use pyo3::exceptions::PyKeyError;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyTuple;
-use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::collections::HashSet;
 
@@ -45,7 +46,7 @@ impl KeysIterator {
 /// by scalars. When multiplying by a scalar, the scalar should go on the left side of the
 /// multiplication operator, e.g. ``scalar * op``, not ``op * scalar``.
 ///
-/// See :doc:`/how-to-guides/fermion-operator` for an explanation of how to use this class.
+/// See :doc:`/explanations/fermion-operator` for an explanation of how to use this class.
 ///
 /// Example:
 ///
@@ -152,16 +153,15 @@ impl FermionOperator {
             let key_parts: Vec<String> = key
                 .iter()
                 .map(|(action, spin, orb)| {
-                    let action_str;
-                    if !action && !spin {
-                        action_str = "des_a";
+                    let action_str = if !action && !spin {
+                        "des_a"
                     } else if !action && *spin {
-                        action_str = "des_b"
+                        "des_b"
                     } else if *action && !spin {
-                        action_str = "cre_a"
+                        "cre_a"
                     } else {
-                        action_str = "cre_b"
-                    }
+                        "cre_b"
+                    };
                     format!("{action_str}({orb})")
                 })
                 .collect();
@@ -332,21 +332,40 @@ impl FermionOperator {
     ///
     /// The normal ordered form of an operator is an equivalent operator in which
     /// each term has been reordered into a canonical ordering.
-    /// In each term of a normal-ordered fermion operator, the operators comprising
-    /// the term appear from left to right in descending lexicographic order by
-    /// (action, spin, orb). That is, all creation operators appear before all
-    /// annihilation operators; within creation/annihilation operators, spin beta
-    /// operators appear before spin alpha operators, and larger orbital indices
-    /// appear before smaller orbital indices.
+    ///
+    /// By default, the operators comprising each term appear from left to right in
+    /// descending lexicographic order by ``(action, spin, orb)``. That is, all
+    /// creation operators appear before all annihilation operators; within
+    /// creation/annihilation operators, spin beta operators appear before spin alpha
+    /// operators, and larger orbital indices appear before smaller orbital indices.
+    ///
+    /// If ``group_by_spin`` is set to ``True``, then the term is instead reordered so
+    /// that all spin beta operators appear before all spin alpha operators, regardless
+    /// of whether they are creation or annihilation operators. Within each spin sector,
+    /// creation operators appear before annihilation operators, and larger orbital
+    /// indices appear before smaller orbital indices. This corresponds to descending
+    /// lexicographic order by ``(spin, action, orb)``.
+    ///
+    /// Args:
+    ///     group_by_spin (bool): Whether to group all spin beta operators before all
+    ///         spin alpha operators. Defaults to ``False``.
     ///
     /// Returns:
     ///     FermionOperator: The normal-ordered fermion operator.
-    fn normal_ordered(&self) -> Self {
+    #[pyo3(signature = (group_by_spin=false))]
+    fn normal_ordered(&self, group_by_spin: bool) -> Self {
         let mut result = Self {
             coeffs: HashMap::new(),
         };
+        // Dispatch on `group_by_spin` once, outside the per-term loop, so that the
+        // inner reordering loop is monomorphized.
         for (term, coeff) in &self.coeffs {
-            result.__iadd__(&_normal_ordered_term(term, coeff))
+            let ordered = if group_by_spin {
+                normal_ordered_term::<true>(term, coeff)
+            } else {
+                normal_ordered_term::<false>(term, coeff)
+            };
+            result.__iadd__(&ordered)
         }
         result
     }
@@ -373,10 +392,10 @@ impl FermionOperator {
         true
     }
 
-    /// Return whether the operator conserves the Z component of spin.
+    /// Return whether the operator conserves the z component of spin.
     ///
     /// Returns:
-    ///     bool: True if the operator conserves the Z component of spin, False otherwise.
+    ///     bool: True if the operator conserves the z component of spin, False otherwise.
     fn conserves_spin_z(&self) -> bool {
         for term in self.coeffs.keys() {
             let (create_count_a, destroy_count_a, create_count_b, destroy_count_b) =
@@ -430,7 +449,7 @@ impl FermionOperator {
     ///
     /// Args:
     ///     tol (float): The tolerance threshold. Terms with coefficients whose
-    ///         absolute value is less than this will be removed. Defaults to 1e-8.
+    ///         absolute value is less than or equal to this value will be removed.
     ///
     /// Example:
     ///     >>> op = FermionOperator({
@@ -442,9 +461,9 @@ impl FermionOperator {
     ///     FermionOperator({
     ///         (cre_a(0), des_a(1)): 1
     ///     })
-    #[pyo3(signature = (tol=1e-8))]
+    #[pyo3(signature = (tol=1e-12))]
     fn simplify(&mut self, tol: f64) -> PyResult<()> {
-        self.coeffs.retain(|_, coeff| coeff.norm() >= tol);
+        self.coeffs.retain(|_, coeff| coeff.norm() > tol);
         Ok(())
     }
 
@@ -462,7 +481,7 @@ impl FermionOperator {
     fn _trace_(&self, norb: usize, nelec: (usize, usize)) -> Complex64 {
         self.coeffs
             .iter()
-            .map(|(op, &coeff)| coeff * term_trace(op, norb, nelec) as f64)
+            .map(|(op, &coeff)| coeff * term_trace(op, norb, nelec))
             .sum()
     }
 }
@@ -482,7 +501,42 @@ fn term_phase(op: &[(bool, bool, i32)]) -> i32 {
     (-1i32).pow(phase as u32)
 }
 
-fn term_trace(op: &[(bool, bool, i32)], norb: usize, nelec: (usize, usize)) -> i32 {
+/// Computes the binomial coefficient `n` choose `k` exactly.
+///
+/// Returns `None` if the result overflows `u128`, and `Some(0)` if `k > n`.
+fn checked_binomial(n: usize, k: usize) -> Option<u128> {
+    if k > n {
+        return Some(0);
+    }
+
+    let k = k.min(n - k);
+    let mut result = 1_u128;
+    for i in 1..=k {
+        let numerator = (n - k + i) as u128;
+        let denominator = i as u128;
+        let common_factor = gcd(result, denominator);
+        result = (result / common_factor).checked_mul(numerator / (denominator / common_factor))?;
+    }
+    Some(result)
+}
+
+/// Computes the binomial coefficient `n` choose `k` as an `f64`.
+///
+/// The result is exact when the value is below 2^53 and approximate otherwise; it is
+/// `inf` if the value exceeds the `f64` range. Returns 0 if `k > n`.
+fn binomial_f64(n: usize, k: usize) -> f64 {
+    if k > n {
+        return 0.0;
+    }
+    if let Some(result) = checked_binomial(n, k) {
+        return result as f64;
+    }
+
+    let k = k.min(n - k);
+    (1..=k).fold(1.0, |result, i| result * ((n - k + i) as f64 / i as f64))
+}
+
+fn term_trace(op: &[(bool, bool, i32)], norb: usize, nelec: (usize, usize)) -> f64 {
     let (n_alpha, n_beta) = nelec;
 
     let spin_orbs = op
@@ -528,12 +582,12 @@ fn term_trace(op: &[(bool, bool, i32)], norb: usize, nelec: (usize, usize)) -> i
 
         // return 0 if there is no possible initial state
         if !is_zero && !is_one {
-            return 0;
+            return 0.0;
         }
 
         // the state must return to the initial state, otherwise the trace is zero
         if (is_zero && initial_zero != 0) || (is_one && initial_one != 1) {
-            return 0;
+            return 0.0;
         }
 
         // count the number of electrons in the support of op
@@ -547,45 +601,73 @@ fn term_trace(op: &[(bool, bool, i32)], norb: usize, nelec: (usize, usize)) -> i
 
         if nelec_alpha > n_alpha || nelec_beta > n_beta {
             // the number of electrons exceeds the number of allowed electrons
-            return 0;
+            return 0.0;
         }
     }
 
-    term_phase(op)
-        * binomial(norb - norb_alpha, n_alpha - nelec_alpha) as i32
-        * binomial(norb - norb_beta, n_beta - nelec_beta) as i32
+    let alpha_args = (norb - norb_alpha, n_alpha - nelec_alpha);
+    let beta_args = (norb - norb_beta, n_beta - nelec_beta);
+    let alpha_count = checked_binomial(alpha_args.0, alpha_args.1);
+    let beta_count = checked_binomial(beta_args.0, beta_args.1);
+    let fallback =
+        || binomial_f64(alpha_args.0, alpha_args.1) * binomial_f64(beta_args.0, beta_args.1);
+    let count = match (alpha_count, beta_count) {
+        // handle zero first so an overflowing count can't produce inf * 0 = NaN
+        (Some(0), _) | (_, Some(0)) => 0.0,
+        (Some(alpha), Some(beta)) => alpha
+            .checked_mul(beta)
+            .map_or_else(fallback, |result| result as f64),
+        _ => fallback(),
+    };
+    term_phase(op) as f64 * count
 }
 
-fn _normal_ordered_term(term: &[(bool, bool, i32)], coeff: &Complex64) -> FermionOperator {
+/// The sort key used to normal order a term.
+///
+/// Terms are reordered into descending order of this key. By default the key is
+/// ``(action, spin, orb)`` (creations before annihilations). When ``GROUP_BY_SPIN``
+/// is true the key is ``(spin, action, orb)`` (spin beta before spin alpha). In both
+/// cases, a creation operator precedes the annihilation operator on the same
+/// spin-orbital.
+///
+/// `GROUP_BY_SPIN` is a const generic so that the branch is resolved at compile time
+/// and the inner loop of [`normal_ordered_term`] is monomorphized for each convention.
+fn order_key<const GROUP_BY_SPIN: bool>(op: (bool, bool, i32)) -> (bool, bool, i32) {
+    let (action, spin, orb) = op;
+    if GROUP_BY_SPIN {
+        (spin, action, orb)
+    } else {
+        (action, spin, orb)
+    }
+}
+
+fn normal_ordered_term<const GROUP_BY_SPIN: bool>(
+    term: &[(bool, bool, i32)],
+    coeff: &Complex64,
+) -> FermionOperator {
     let mut coeffs = HashMap::new();
     let mut stack = vec![(term.to_vec(), *coeff)];
     while let Some((mut term, coeff)) = stack.pop() {
         let mut parity = false;
         let mut zero = false;
-        for i in 1..term.len() {
+        'outer: for i in 1..term.len() {
             // shift the operator at index i to the left until it's in the correct location
             for j in (1..=i).rev() {
-                let (action_right, spin_right, index_right) = term[j];
-                let (action_left, spin_left, index_left) = term[j - 1];
-                if action_right == action_left {
-                    // both create or both destroy
-                    match (spin_right, index_right).cmp(&(spin_left, index_left)) {
-                        Ordering::Equal => {
-                            // operators are the same, so product is zero
-                            zero = true;
-                            break;
-                        }
-                        Ordering::Greater => {
-                            // swap operators and update sign
-                            term.swap(j - 1, j);
-                            parity = !parity;
-                        }
-                        Ordering::Less => {}
-                    }
-                } else if action_right && !action_left {
-                    // create on right and destroy on left
+                let right = term[j];
+                let left = term[j - 1];
+                if right == left {
+                    // operators are the same, so product is zero
+                    zero = true;
+                    break 'outer;
+                }
+                if order_key::<GROUP_BY_SPIN>(right) > order_key::<GROUP_BY_SPIN>(left) {
+                    // the operator on the right belongs to the left, so swap them
+                    let (_, spin_right, index_right) = right;
+                    let (_, spin_left, index_left) = left;
                     if (spin_right, index_right) == (spin_left, index_left) {
-                        // add new term
+                        // conjugate pair on the same spin-orbital: the creation operator
+                        // is moving to the left past its annihilation operator, which
+                        // produces an additional term from the anticommutation relation
                         let mut new_term: Vec<(bool, bool, i32)> = Vec::new();
                         new_term.extend(&term[..j - 1]);
                         new_term.extend(&term[j + 1..]);

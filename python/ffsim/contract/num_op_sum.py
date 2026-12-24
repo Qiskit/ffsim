@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -17,10 +19,11 @@ import math
 import numpy as np
 import scipy.sparse.linalg
 
+from ffsim._cistring import gen_occslst
+from ffsim._dtype import as_double_precision
 from ffsim._lib import (
     contract_num_op_sum_spin_into_buffer,
 )
-from ffsim.cistring import gen_occslst
 from ffsim.gates.orbital_rotation import apply_orbital_rotation
 
 
@@ -33,9 +36,9 @@ def contract_num_op_sum(
 
     .. math::
 
-        \sum_{\sigma, i} \lambda_i n_{\sigma, i}
+        \sum_{i \sigma} \lambda_i n_{i\sigma}
 
-    where :math:`n_{\sigma, i}` denotes the number operator on orbital :math:`i`
+    where :math:`n_{i\sigma}` denotes the number operator on orbital :math:`i`
     with spin :math:`\sigma` and the :math:`\lambda_i` are real numbers.
 
     Args:
@@ -49,6 +52,7 @@ def contract_num_op_sum(
         state vector.
     """
     vec = vec.astype(complex, copy=False)
+    coeffs = as_double_precision(coeffs)
     n_alpha, n_beta = nelec
 
     occupations_a = gen_occslst(range(norb), n_alpha)
@@ -86,10 +90,10 @@ def num_op_sum_linop(
     .. math::
 
         \mathcal{U}
-        (\sum_{\sigma, i} \lambda_i n_{\sigma, i})
+        (\sum_{i \sigma} \lambda_i n_{i\sigma})
         \mathcal{U}^\dagger
 
-    where :math:`n_{\sigma, i}` denotes the number operator on orbital :math:`i`
+    where :math:`n_{i\sigma}` denotes the number operator on orbital :math:`i`
     with spin :math:`\sigma`, the :math:`\lambda_i` are real numbers, and
     :math:`\mathcal{U}` is an optional orbital rotation.
 
@@ -109,11 +113,13 @@ def num_op_sum_linop(
     def matvec(vec):
         these_coeffs = coeffs
         if orbital_rotation is not None:
+            # astype always copies, so the in-place rotation can't modify the input
             vec = apply_orbital_rotation(
-                vec,
+                vec.astype(np.complex128),
                 orbital_rotation.T.conj(),
                 norb,
                 nelec,
+                copy=False,
             )
         vec = contract_num_op_sum(vec, these_coeffs, norb=norb, nelec=nelec)
         if orbital_rotation is not None:

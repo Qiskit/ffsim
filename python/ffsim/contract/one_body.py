@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -18,7 +20,8 @@ import numpy as np
 import scipy.sparse.linalg
 from pyscf.fci.direct_nosym import contract_1e
 
-from ffsim.cistring import gen_linkstr_index
+from ffsim._cistring import gen_linkstr_index
+from ffsim._dtype import as_double_precision
 
 
 def contract_one_body(
@@ -42,6 +45,8 @@ def contract_one_body(
     Returns:
         A LinearOperator that implements the action of the one-body tensor.
     """
+    vec = as_double_precision(vec)
+    mat = as_double_precision(mat)
     n_alpha, n_beta = nelec
     link_index_a = gen_linkstr_index(range(norb), n_alpha)
     link_index_b = gen_linkstr_index(range(norb), n_beta)

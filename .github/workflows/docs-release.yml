@@ -12,8 +12,8 @@ jobs:
       contents: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.14"
       - name: Install dependencies
@@ -21,7 +21,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install tox
           sudo apt update
-          sudo apt install -y libopenblas-dev pandoc
+          sudo apt install -y pandoc
       - name: Build docs
         run: |
           tox run -e docs

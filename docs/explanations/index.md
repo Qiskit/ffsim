@@ -5,8 +5,14 @@
 
 state-vectors-and-gates
 hamiltonians
+variational-ansatzes
 orbital-rotation
 double-factorized
+diag-coulomb-hamiltonian
 lucj
-qiskit-gate-decompositions
+fermionic-fft
+fermion-operator
+protocols
+precision
+qubit-gate-decompositions
 ```

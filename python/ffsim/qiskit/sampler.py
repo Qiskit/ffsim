@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2024.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -66,8 +68,12 @@ class FfsimSampler(BaseSamplerV2):
         Finally, measurement gates must only occur at the end of the circuit.
 
         When simulating spinful circuits constructed from Qiskit gates, you should
-        pass the `norb` and `nelec` arguments to the FfsimSampler initialization.
+        pass the ``norb`` and ``nelec`` arguments to the FfsimSampler initialization.
         Otherwise, a spinless simulation will be performed, which is less efficient.
+
+        Spinful circuits may also contain spinless gates acting on all qubits of
+        one spin sector, in ascending order. See :func:`~.final_state_vector` for
+        the supported spinless gates.
 
         Currently, spinless circuits are limited to 64 qubits, and spinful circuits are
         limited to 128 qubits.
@@ -109,7 +115,7 @@ class FfsimSampler(BaseSamplerV2):
         bound_circuits = pub.parameter_values.bind_all(circuit)
         arrays = {
             item.creg_name: np.zeros(
-                bound_circuits.shape + (pub.shots, item.num_bytes), dtype=np.uint8
+                (*bound_circuits.shape, pub.shots, item.num_bytes), dtype=np.uint8
             )
             for item in meas_info
         }

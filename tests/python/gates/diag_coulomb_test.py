@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -16,22 +18,24 @@ import itertools
 
 import numpy as np
 import pytest
-import scipy.linalg
 import scipy.sparse.linalg
 
 import ffsim
 
+RNG = np.random.default_rng(292658334274787324534903727550980589706)
 
-@pytest.mark.parametrize("norb, nelec", ffsim.testing.generate_norb_nocc(range(4)))
+
+@pytest.mark.parametrize(
+    "norb, nelec", ffsim.testing.generate_norb_nocc(exhaustive=False)
+)
 def test_apply_diag_coulomb_evolution_random_spinless(norb: int, nelec: int):
     """Test applying time evolution of random diagonal Coulomb operator."""
-    rng = np.random.default_rng(4305)
     dim = ffsim.dim(norb, nelec)
     for _ in range(3):
-        mat = ffsim.random.random_real_symmetric_matrix(norb, seed=rng)
-        orbital_rotation = ffsim.random.random_unitary(norb, seed=rng)
-        vec = ffsim.random.random_state_vector(dim, seed=rng)
-        time = rng.uniform()
+        mat = ffsim.random.random_real_symmetric_matrix(norb, seed=RNG)
+        orbital_rotation = ffsim.random.random_unitary(norb, seed=RNG)
+        vec = ffsim.random.random_state_vector(dim, seed=RNG)
+        time = RNG.uniform()
 
         result = ffsim.apply_diag_coulomb_evolution(
             vec,
@@ -43,17 +47,14 @@ def test_apply_diag_coulomb_evolution_random_spinless(norb: int, nelec: int):
         )
 
         op = ffsim.contract.diag_coulomb_linop(mat, norb=norb, nelec=(nelec, 0))
-        if norb:
-            orbital_op = ffsim.contract.one_body_linop(
-                scipy.linalg.logm(orbital_rotation), norb=norb, nelec=(nelec, 0)
-            )
-            expected = scipy.sparse.linalg.expm_multiply(-orbital_op, vec, traceA=0)
-            expected = scipy.sparse.linalg.expm_multiply(
-                -1j * time * op, expected, traceA=-1j * time * np.sum(np.abs(mat))
-            )
-            expected = scipy.sparse.linalg.expm_multiply(orbital_op, expected, traceA=0)
-        else:
-            expected = vec
+        orbital_op = ffsim.contract.one_body_linop(
+            ffsim.linalg.logm_unitary(orbital_rotation), norb=norb, nelec=(nelec, 0)
+        )
+        expected = scipy.sparse.linalg.expm_multiply(-orbital_op, vec, traceA=0)
+        expected = scipy.sparse.linalg.expm_multiply(
+            -1j * time * op, expected, traceA=-1j * time * np.sum(np.abs(mat))
+        )
+        expected = scipy.sparse.linalg.expm_multiply(orbital_op, expected, traceA=0)
 
         np.testing.assert_allclose(result, expected)
 
@@ -63,7 +64,7 @@ def test_apply_diag_coulomb_evolution_random_spinless(norb: int, nelec: int):
     [
         (norb, nelec, z_representation)
         for (norb, nelec), z_representation in itertools.product(
-            ffsim.testing.generate_norb_nelec(range(4)), [False, True]
+            ffsim.testing.generate_norb_nelec(exhaustive=False), [False, True]
         )
     ],
 )
@@ -71,13 +72,12 @@ def test_apply_diag_coulomb_evolution_random_symmetric_spin(
     norb: int, nelec: tuple[int, int], z_representation: bool
 ):
     """Test applying time evolution of random diagonal Coulomb operator."""
-    rng = np.random.default_rng(4305)
     dim = ffsim.dim(norb, nelec)
     for _ in range(3):
-        mat = ffsim.random.random_real_symmetric_matrix(norb, seed=rng)
-        orbital_rotation = ffsim.random.random_unitary(norb, seed=rng)
-        vec = ffsim.random.random_state_vector(dim, seed=rng)
-        time = rng.uniform()
+        mat = ffsim.random.random_real_symmetric_matrix(norb, seed=RNG)
+        orbital_rotation = ffsim.random.random_unitary(norb, seed=RNG)
+        vec = ffsim.random.random_state_vector(dim, seed=RNG)
+        time = RNG.uniform()
 
         result = ffsim.apply_diag_coulomb_evolution(
             vec,
@@ -92,17 +92,14 @@ def test_apply_diag_coulomb_evolution_random_symmetric_spin(
         op = ffsim.contract.diag_coulomb_linop(
             mat, norb=norb, nelec=nelec, z_representation=z_representation
         )
-        if norb:
-            orbital_op = ffsim.contract.one_body_linop(
-                scipy.linalg.logm(orbital_rotation), norb=norb, nelec=nelec
-            )
-            expected = scipy.sparse.linalg.expm_multiply(-orbital_op, vec, traceA=0)
-            expected = scipy.sparse.linalg.expm_multiply(
-                -1j * time * op, expected, traceA=-1j * time * np.sum(np.abs(mat))
-            )
-            expected = scipy.sparse.linalg.expm_multiply(orbital_op, expected, traceA=0)
-        else:
-            expected = vec
+        orbital_op = ffsim.contract.one_body_linop(
+            ffsim.linalg.logm_unitary(orbital_rotation), norb=norb, nelec=nelec
+        )
+        expected = scipy.sparse.linalg.expm_multiply(-orbital_op, vec, traceA=0)
+        expected = scipy.sparse.linalg.expm_multiply(
+            -1j * time * op, expected, traceA=-1j * time * np.sum(np.abs(mat))
+        )
+        expected = scipy.sparse.linalg.expm_multiply(orbital_op, expected, traceA=0)
 
         np.testing.assert_allclose(result, expected)
 
@@ -112,7 +109,7 @@ def test_apply_diag_coulomb_evolution_random_symmetric_spin(
     [
         (norb, nelec, z_representation)
         for (norb, nelec), z_representation in itertools.product(
-            ffsim.testing.generate_norb_nelec(range(5)), [False, True]
+            ffsim.testing.generate_norb_nelec(exhaustive=False), [False, True]
         )
     ],
 )
@@ -120,14 +117,13 @@ def test_apply_diag_coulomb_evolution_conserves_spin_squared(
     norb: int, nelec: tuple[int, int], z_representation: bool
 ):
     """Test diagonal Coulomb evolution conserves spin squared."""
-    rng = np.random.default_rng(8222)
     dim = ffsim.dim(norb, nelec)
 
     for _ in range(3):
-        mat = ffsim.random.random_real_symmetric_matrix(norb, seed=rng)
-        orbital_rotation = ffsim.random.random_unitary(norb, seed=rng)
-        vec = ffsim.random.random_state_vector(dim, seed=rng)
-        time = rng.uniform()
+        mat = ffsim.random.random_real_symmetric_matrix(norb, seed=RNG)
+        orbital_rotation = ffsim.random.random_unitary(norb, seed=RNG)
+        vec = ffsim.random.random_state_vector(dim, seed=RNG)
+        time = RNG.uniform()
 
         spin_squared_init = ffsim.spin_square(vec, norb=norb, nelec=nelec)
 
@@ -145,17 +141,18 @@ def test_apply_diag_coulomb_evolution_conserves_spin_squared(
         np.testing.assert_allclose(spin_squared_result, spin_squared_init)
 
 
-@pytest.mark.parametrize("norb, nelec", ffsim.testing.generate_norb_nelec(range(6)))
+@pytest.mark.parametrize(
+    "norb, nelec", ffsim.testing.generate_norb_nelec(exhaustive=False)
+)
 def test_apply_diag_coulomb_evolution_num_rep_asymmetric_spin(
     norb: int, nelec: tuple[int, int]
 ):
     """Test applying diagonal Coulomb evolution with asymmetric spin action."""
-    rng = np.random.default_rng()
     n_alpha, n_beta = nelec
-    time = rng.uniform(-10, 10)
-    mat_aa = ffsim.random.random_real_symmetric_matrix(norb, seed=rng)
-    mat_ab = rng.standard_normal((norb, norb))
-    mat_bb = ffsim.random.random_real_symmetric_matrix(norb, seed=rng)
+    time = RNG.uniform(-10, 10)
+    mat_aa = ffsim.random.random_real_symmetric_matrix(norb, seed=RNG)
+    mat_ab = RNG.standard_normal((norb, norb))
+    mat_bb = ffsim.random.random_real_symmetric_matrix(norb, seed=RNG)
     for alpha_orbitals in itertools.combinations(range(norb), n_alpha):
         for beta_orbitals in itertools.combinations(range(norb), n_beta):
             occupied_orbitals = (alpha_orbitals, beta_orbitals)
@@ -241,17 +238,18 @@ def test_apply_diag_coulomb_evolution_num_rep_asymmetric_spin(
             np.testing.assert_allclose(state, original_state)
 
 
-@pytest.mark.parametrize("norb, nelec", ffsim.testing.generate_norb_nelec(range(6)))
+@pytest.mark.parametrize(
+    "norb, nelec", ffsim.testing.generate_norb_nelec(exhaustive=False)
+)
 def test_apply_diag_coulomb_evolution_z_rep_asymmetric_spin(
     norb: int, nelec: tuple[int, int]
 ):
     """Test applying diagonal Coulomb evolution with asymmetric spin action."""
-    rng = np.random.default_rng()
     n_alpha, n_beta = nelec
-    time = rng.uniform(-10, 10)
-    mat_aa = ffsim.random.random_real_symmetric_matrix(norb, seed=rng)
-    mat_ab = rng.standard_normal((norb, norb))
-    mat_bb = ffsim.random.random_real_symmetric_matrix(norb, seed=rng)
+    time = RNG.uniform(-10, 10)
+    mat_aa = ffsim.random.random_real_symmetric_matrix(norb, seed=RNG)
+    mat_ab = RNG.standard_normal((norb, norb))
+    mat_bb = ffsim.random.random_real_symmetric_matrix(norb, seed=RNG)
     for alpha_orbitals in itertools.combinations(range(norb), n_alpha):
         for beta_orbitals in itertools.combinations(range(norb), n_beta):
             occupied_orbitals = (alpha_orbitals, beta_orbitals)

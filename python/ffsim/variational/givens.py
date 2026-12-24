@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2024.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -22,9 +24,12 @@ import numpy as np
 from scipy.linalg.lapack import zrot
 
 from ffsim import linalg, protocols
+from ffsim._dtype import as_double_precision
 from ffsim.gates import apply_orbital_rotation
+from ffsim.serialization import _register_serializable
 
 
+@_register_serializable(name="ffsim.GivensAnsatzOp")
 @dataclass(frozen=True)
 class GivensAnsatzOp(
     protocols.SupportsApplyUnitary, protocols.SupportsApproximateEquality
@@ -37,23 +42,19 @@ class GivensAnsatzOp(
     Note that this ansatz does not implement any interactions between spin alpha and
     spin beta orbitals.
 
-    Attributes:
-        norb (int): The number of spatial orbitals.
-        interaction_pairs (list[tuple[int, int]]): The orbital pairs to apply the Givens
-            rotations to.
-        thetas (np.ndarray): The angles for the Givens rotations.
-        phis (np.ndarray | None): The optional phase angles for the Givens rotations.
-        phase_angles (np.ndarray | None): The optional phase angles for the layer of
-            single-orbital phase gates.
-
     .. _Givens rotations: ffsim.html#ffsim.apply_givens_rotation
     """
 
     norb: int
+    """The number of spatial orbitals."""
     interaction_pairs: list[tuple[int, int]]
+    """The orbital pairs to apply the Givens rotations to."""
     thetas: np.ndarray
+    """The angles for the Givens rotations."""
     phis: np.ndarray | None
+    """The optional phase angles for the Givens rotations."""
     phase_angles: np.ndarray | None
+    """The optional phase angles for the layer of single-orbital phase gates."""
 
     def __post_init__(self):
         if len(self.thetas) != len(self.interaction_pairs):
@@ -187,7 +188,7 @@ class GivensAnsatzOp(
             phis = np.zeros(len(self.interaction_pairs))
         if phase_angles is None:
             phase_angles = np.zeros(self.norb)
-        orbital_rotation = np.diag(np.exp(1j * phase_angles))
+        orbital_rotation = np.diag(np.exp(1j * as_double_precision(phase_angles)))
         for (i, j), theta, phi in zip(
             self.interaction_pairs[::-1], self.thetas[::-1], phis[::-1]
         ):
@@ -257,7 +258,15 @@ def _brickwork_givens_rotations(
         if i % 2 == 0:
             # Even layer
             # Get the index of the even layer this Givens rotation should go in
-            index = max(odd_layer_index[i], odd_layer_index[j]) + 1
+            index = (
+                max(
+                    even_layer_index[i],
+                    even_layer_index[j],
+                    odd_layer_index[i],
+                    odd_layer_index[j],
+                )
+                + 1
+            )
             # Add the Givens rotation in the appropriate place
             even_layers[index][i // 2] = ((i, j), theta, phi)
             # Update the even layer index
@@ -266,7 +275,12 @@ def _brickwork_givens_rotations(
         else:
             # Odd layer
             # Get the index of the odd layer this Givens rotation should go in
-            index = max(even_layer_index[i], even_layer_index[j])
+            index = max(
+                odd_layer_index[i] + 1,
+                odd_layer_index[j] + 1,
+                even_layer_index[i],
+                even_layer_index[j],
+            )
             # Add the Givens rotation in the appropriate place
             odd_layers[index][i // 2] = ((i, j), theta, phi)
             # Update the odd layer index

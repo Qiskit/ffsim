@@ -1,29 +1,32 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
 # copyright notice, and modified files need to carry a notice indicating
 # that they have been altered from the originals.
 
-"""The MolecularData class."""
+"""The MolecularData class.
+
+The MolecularData class stores molecular integrals, geometry, energies, and other data.
+It can be saved to and loaded from JSON (lossless), using :func:`ffsim.to_json` and
+:func:`ffsim.from_json`, and FCIDUMP (integrals only) formats.
+"""
 
 from __future__ import annotations
 
-import bz2
 import dataclasses
-import gzip
-import lzma
 import os
 import tempfile
+import warnings
 from collections.abc import Iterable
 from functools import cached_property
-from typing import Callable
 
 import numpy as np
-import orjson
 import pyscf
 import pyscf.cc
 import pyscf.ci
@@ -33,91 +36,87 @@ import pyscf.mp
 import pyscf.tools
 
 from ffsim.hamiltonians import MolecularHamiltonian
+from ffsim.serialization import _register_serializable, from_json, to_json
 
 
+@_register_serializable(name="ffsim.MolecularData")
 @dataclasses.dataclass(kw_only=True)
 class MolecularData:
-    """Class for storing molecular data.
-
-    Attributes:
-        core_energy (float): The core energy.
-        one_body_integrals (np.ndarray): The one-body integrals.
-        two_body_integrals (np.ndarray): The two-body integrals in compressed format.
-        norb (int): The number of spatial orbitals.
-        nelec (tuple[int, int]): The number of alpha and beta electrons.
-        atom (list[tuple[str, list[float]]] | None): The coordinates of the atoms in
-            the molecule.
-        basis (str | None): The basis set, e.g. "sto-6g".
-        spin (int | None): The spin of the molecule.
-        symmetry (str | None): The symmetry of the molecule.
-        mo_coeff (np.ndarray | None): Molecular orbital coefficients in the AO basis.
-        mo_occ (np.ndarray | None): Molecular orbital occupancies.
-        active_space (list[int] | None): The molecular orbitals included in the active
-            space.
-        hf_energy (float | None): The Hartree-Fock energy.
-        hf_mo_coeff (np.ndarray | None): Hartree-Fock canonical orbital coefficients in
-            the AO basis.
-        hf_mo_occ (np.ndarray | None): Hartree-Fock canonical orbital occupancies.
-        mp2_energy (float | None): The MP2 energy.
-        mp2_t2 (np.ndarray | tuple[np.ndarray, np.ndarray, np.ndarray] | None): The
-            MP2 t2 amplitudes.
-        ccsd_energy (float | None): The CCSD energy.
-        ccsd_t1 (np.ndarray | tuple[np.ndarray, np.ndarray] | None): The CCSD t1
-            amplitudes.
-        ccsd_t2 (np.ndarray | tuple[np.ndarray, np.ndarray, np.ndarray] | None): The
-            CCSD t2 amplitudes.
-        cisd_energy (float | None): The CISD energy.
-        cisd_vec (np.ndarray | None): The CISD state vector.
-        sci_energy (float | None): The SCI energy.
-        sci_vec (tuple[np.ndarray, np.ndarray, np.ndarray] | None): The SCI state
-            vector coefficients, spin alpha strings, and spin beta strings.
-        fci_energy (float | None): The FCI energy.
-        fci_vec (np.ndarray | None): The FCI state vector.
-        dipole_integrals (np.ndarray | None): The dipole integrals.
-        orbital_symmetries (list[str] | None): The orbital symmetries.
-    """
+    """Class for storing molecular data."""
 
     # Molecular integrals
     core_energy: float
+    """The core energy."""
     one_body_integrals: np.ndarray
+    """The one-body integrals."""
     two_body_integrals: np.ndarray
+    """The two-body integrals in compressed format."""
     # Number of orbitals and numbers of alpha and beta electrons
     norb: int
+    """The number of spatial orbitals."""
     nelec: tuple[int, int]
+    """The numbers of alpha and beta electrons."""
     # Molecule information corresponding to attributes of pyscf.gto.Mole
     atom: list[tuple[str, list[float]]] | None = None
-    basis: str | None = None
+    """The atoms in the molecule and their coordinates in Angstrom."""
+    basis: str | dict | None = None
+    """The basis set, e.g. ``"sto-6g"``, or a dictionary mapping elements to basis sets
+    as accepted by PySCF, e.g. ``{"O": "sto-6g", "H": "sto-3g"}``."""
+    charge: int | None = None
+    """The charge of the molecule."""
     spin: int | None = None
+    """The spin of the molecule."""
     symmetry: str | None = None
+    """The symmetry of the molecule."""
     # active space information
     mo_coeff: np.ndarray | None = None
+    """Molecular orbital coefficients in the AO basis."""
     mo_occ: np.ndarray | None = None
+    """Molecular orbital occupancies."""
     active_space: list[int] | None = None
+    """The molecular orbitals included in the active space."""
     # Hartree-Fock data
     hf_energy: float | None = None
+    """The Hartree-Fock energy."""
     hf_mo_coeff: np.ndarray | None = None
+    """Hartree-Fock canonical orbital coefficients in the AO basis."""
     hf_mo_occ: np.ndarray | None = None
+    """Hartree-Fock canonical orbital occupancies."""
     # MP2 data
     mp2_energy: float | None = None
+    """The MP2 energy."""
     mp2_t2: np.ndarray | tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
+    """The MP2 t2 amplitudes."""
     # CCSD data
     ccsd_energy: float | None = None
+    """The CCSD energy."""
     ccsd_t1: np.ndarray | tuple[np.ndarray, np.ndarray] | None = None
+    """The CCSD t1 amplitudes."""
     ccsd_t2: np.ndarray | tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
+    """The CCSD t2 amplitudes."""
     # CISD data
     cisd_energy: float | None = None
+    """The CISD energy."""
     cisd_vec: np.ndarray | None = None
+    """The CISD state vector."""
     # SCI data
     sci_energy: float | None = None
+    """The SCI energy."""
     sci_vec: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
+    """The SCI state vector coefficients, spin alpha strings, and spin beta strings."""
     # FCI data
     fci_energy: float | None = None
+    """The FCI energy."""
     fci_vec: np.ndarray | None = None
+    """The FCI state vector."""
     # DMRG data
     dmrg_energy: float | None = None
+    """The DMRG energy."""
     # other information
     dipole_integrals: np.ndarray | None = None
+    """The dipole integrals."""
     orbital_symmetries: list[str] | None = None
+    """The orbital symmetries."""
 
     @cached_property
     def hamiltonian(self) -> MolecularHamiltonian:
@@ -135,6 +134,7 @@ class MolecularData:
         return mol.build(
             atom=self.atom,
             basis=self.basis,
+            charge=self.charge,
             spin=self.spin,
             symmetry=self.symmetry,
         )
@@ -143,9 +143,16 @@ class MolecularData:
     def scf(self) -> pyscf.scf.hf.SCF:
         """A PySCF SCF class for this molecular data."""
         # HACK Not sure if there's a better way to do this...
-        with tempfile.NamedTemporaryFile() as fp:
-            self.to_fcidump(fp.name)
-            return pyscf.tools.fcidump.to_scf(fp.name)
+        # Use a temporary directory rather than a NamedTemporaryFile because on
+        # Windows, PySCF can't reopen a NamedTemporaryFile by name unless
+        # delete_on_close=False, which requires Python 3.12
+        with tempfile.TemporaryDirectory() as tmpdir:
+            filepath = os.path.join(tmpdir, "fcidump")
+            self.to_fcidump(filepath)
+            scf = pyscf.tools.fcidump.to_scf(filepath)
+        # Disable chkfile to silence PySCF serialization warning
+        scf.chkfile = None
+        return scf
 
     @staticmethod
     def from_scf(
@@ -183,8 +190,12 @@ class MolecularData:
             two_body_integrals=two_body_integrals,
             norb=norb,
             nelec=(n_alpha, n_beta),
-            atom=mol._atom,
+            atom=[
+                (mol.atom_symbol(i), coords.tolist())
+                for i, coords in enumerate(mol.atom_coords(unit="Angstrom"))
+            ],
             basis=mol.basis,
+            charge=mol.charge,
             spin=mol.spin,
             symmetry=mol.symmetry or None,
             mo_coeff=hartree_fock.mo_coeff,
@@ -252,33 +263,20 @@ class MolecularData:
     ) -> None:
         """Serialize to JSON format, optionally compressed, and save to disk.
 
+        .. warning::
+            This method is deprecated. Use :func:`ffsim.to_json` instead.
+
         Args:
             file: The file path to save to.
             compression: The optional compression algorithm to use.
                 Options: ``"gzip"``, ``"bz2"``, ``"lzma"``.
         """
-
-        def default(obj):
-            if isinstance(obj, np.ndarray):
-                return np.ascontiguousarray(obj)
-            raise TypeError
-
-        open_func: dict[str | None, Callable] = {
-            None: open,
-            "gzip": gzip.open,
-            "bz2": bz2.open,
-            "lzma": lzma.open,
-        }
-
-        for attribute in ["hamiltonian", "mole", "scf"]:
-            try:
-                delattr(self, attribute)
-            except AttributeError:
-                pass
-        with open_func[compression](file, "wb") as f:
-            f.write(
-                orjson.dumps(self, option=orjson.OPT_SERIALIZE_NUMPY, default=default)
-            )
+        warnings.warn(
+            "MolecularData.to_json is deprecated. Use ffsim.to_json instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        to_json(self, file, compression=compression)
 
     @staticmethod
     def from_json(
@@ -286,22 +284,35 @@ class MolecularData:
     ) -> MolecularData:
         """Load a MolecularData from a (possibly compressed) JSON file.
 
+        .. warning::
+            This method is deprecated. Use :func:`ffsim.from_json` instead.
+
+        Files written by earlier versions of ffsim are also supported.
+
         Args:
             file: The file path to read from.
-            compression: The compression algorithm, if any, which was used to compress
-                the file.
-                Options: ``"gzip"``, ``"bz2"``, ``"lzma"``.
+            compression: The compression algorithm that was used to compress the
+                file: ``"gzip"``, ``"bz2"``, ``"lzma"``, or ``None`` for no
+                compression. Pass ``"infer"`` to choose it from the file extension,
+                in the same way as :func:`ffsim.to_json`.
 
         Returns: The MolecularData object.
         """
-        open_func: dict[str | None, Callable] = {
-            None: open,
-            "gzip": gzip.open,
-            "bz2": bz2.open,
-            "lzma": lzma.open,
-        }
-        with open_func[compression](file, "rb") as f:
-            data = orjson.loads(f.read())
+        warnings.warn(
+            "MolecularData.from_json is deprecated. Use ffsim.from_json instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return from_json(file, compression=compression)
+
+    @staticmethod
+    def _from_json_legacy_(data: dict) -> MolecularData:
+        """Reconstruct a MolecularData written by ffsim 0.0.86 or earlier.
+
+        Those versions dumped the dataclass directly to JSON, storing arrays as nested
+        lists without recording their dtype, so arrays are recovered by inference rather
+        than exactly.
+        """
 
         def as_array_or_none(val):
             if val is None:
@@ -328,6 +339,7 @@ class MolecularData:
             nelec=nelec,
             atom=atom,
             basis=data.get("basis"),
+            charge=data.get("charge"),
             spin=data.get("spin"),
             symmetry=data.get("symmetry"),
             mo_coeff=as_array_or_none(data.get("mo_coeff")),
@@ -358,7 +370,7 @@ class MolecularData:
         .. note::
             The FCIDUMP format does not retain all information stored in the
             MolecularData object. To serialize a MolecularData object losslessly, use
-            the :func:`to_json` method to save to JSON format.
+            :func:`ffsim.to_json` to save to JSON format.
 
         Args:
             file: The file path to save to.

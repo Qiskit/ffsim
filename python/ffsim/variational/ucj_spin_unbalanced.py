@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2024.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -16,16 +18,32 @@ import itertools
 from dataclasses import InitVar, dataclass
 from typing import cast
 
+import jax
+import jax.numpy as jnp
 import numpy as np
 
 from ffsim import gates, linalg, protocols
-from ffsim.linalg.util import unitary_from_parameters, unitary_to_parameters
+from ffsim._dtype import as_complex_state_vector, as_double_precision
+from ffsim.linalg.util import (
+    all_indices,
+    mask_from_indices,
+    real_matrices_from_parameters_jax,
+    real_symmetric_from_parameters_jax,
+    rows_and_cols,
+    unitary_from_parameters,
+    unitary_from_parameters_jax,
+    unitary_to_parameters,
+    upper_triangular_indices,
+)
+from ffsim.serialization import _register_serializable
 from ffsim.variational.util import (
     orbital_rotation_from_t1_amplitudes,
     validate_interaction_pairs,
+    validate_t2_antisymmetric,
 )
 
 
+@_register_serializable(name="ffsim.UCJOpSpinUnbalanced")
 @dataclass(frozen=True)
 class UCJOpSpinUnbalanced(
     protocols.SupportsApplyUnitary, protocols.SupportsApproximateEquality
@@ -43,41 +61,41 @@ class UCJOpSpinUnbalanced(
 
     .. math::
 
-        \mathcal{J} = \frac12\sum_{\sigma \tau, ij}
-        \mathbf{J}^{(\sigma \tau)}_{ij} n_{\sigma, i} n_{\tau, j}.
+        \mathcal{J} = \frac12\sum_{\substack{ij \\ \sigma \tau}}
+        \mathbf{J}^{(\sigma \tau)}_{ij} n_{i\sigma} n_{j\tau}.
 
     Since :math:`\mathbf{J}^{(\sigma \tau)}_{ij} = \mathbf{J}^{(\tau \sigma)}_{ji}`,
     each diagonal Coulomb operator requires 3 matrices for its description:
     :math:`\mathbf{J}^{(\alpha \alpha)}`, :math:`\mathbf{J}^{(\alpha \beta)}`, and
     :math:`\mathbf{J}^{(\beta \beta)}`. The number of terms :math:`L` is referred to as
-    the number of ansatz repetitions and is accessible via the `n_reps` attribute.
+    the number of ansatz repetitions and is accessible via the ``n_reps`` attribute.
 
     To support variational optimization of the orbital basis, an optional final
     orbital rotation can be included in the operator, to be performed at the end.
 
-    Attributes:
-        diag_coulomb_mats (np.ndarray): The diagonal Coulomb matrices, as a Numpy array
-            of shape `(n_reps, 3, norb, norb)`
-            The last two axes index the rows and columns of
-            the matrices, and the third from last axis, which has 3 dimensions, indexes
-            the spin interaction type of the matrix: alpha-alpha, alpha-beta, and
-            beta-beta (in that order).
-            The first axis indexes the ansatz repetitions.
-        orbital_rotations (np.ndarray): The orbital rotations, as a Numpy array of shape
-            `(n_reps, 2, norb, norb)`. The last two axes index the rows and columns
-            of the orbital rotations, and the third from last axis, which has 2
-            dimensions, indexes the spin sector of the orbital rotation: first alpha,
-            then beta.
-            The first axis indexes the ansatz repetitions.
-        final_orbital_rotation (np.ndarray | None): The optional final orbital rotation,
-            as a Numpy array of shape `(2, norb, norb)`. This can be viewed as a list of
-            two orbital rotations, the first one for spin alpha and the second one for
-            spin beta.
+    Args:
+        validate: Whether to validate the operator attributes. Setting this to False
+            skips validation, which is useful if you need to create many instances
+            of this class and are confident that the attributes are valid.
+        rtol: Relative numerical tolerance for validation checks.
+        atol: Absolute numerical tolerance for validation checks.
     """
 
     diag_coulomb_mats: np.ndarray  # shape: (n_reps, 3, norb, norb)
+    """The diagonal Coulomb matrices, as a Numpy array of shape
+    ``(n_reps, 3, norb, norb)``. The last two axes index the rows and columns of the
+    matrices, and the third from last axis, which has 3 dimensions, indexes the spin
+    interaction type of the matrix: alpha-alpha, alpha-beta, and beta-beta (in that
+    order). The first axis indexes the ansatz repetitions."""
     orbital_rotations: np.ndarray  # shape: (n_reps, 2, norb, norb)
+    """The orbital rotations, as a Numpy array of shape ``(n_reps, 2, norb, norb)``.
+    The last two axes index the rows and columns of the orbital rotations, and the third
+    from last axis, which has 2 dimensions, indexes the spin sector of the orbital
+    rotation: first alpha, then beta. The first axis indexes the ansatz repetitions."""
     final_orbital_rotation: np.ndarray | None = None  # shape: (2, norb, norb)
+    """The optional final orbital rotation, as a Numpy array of shape
+    ``(2, norb, norb)``. This can be viewed as a list of two orbital rotations, the
+    first one for spin alpha and the second one for spin beta."""
     validate: InitVar[bool] = True
     rtol: InitVar[float] = 1e-5
     atol: InitVar[float] = 1e-8
@@ -162,7 +180,7 @@ class UCJOpSpinUnbalanced(
             n_reps: The number of ansatz repetitions.
             interaction_pairs: Optional restrictions on allowed orbital interactions
                 for the diagonal Coulomb operators.
-                If specified, `interaction_pairs` should be a tuple of 3 lists,
+                If specified, ``interaction_pairs`` should be a tuple of 3 lists,
                 for alpha-alpha, alpha-beta, and beta-beta interactions, in that order.
                 Any list can be substituted with ``None`` to indicate no restrictions
                 on interactions.
@@ -181,22 +199,23 @@ class UCJOpSpinUnbalanced(
 
         Raises:
             ValueError: Interaction pairs list contained duplicate interactions.
+            ValueError: Interaction pairs list contained out-of-range orbital indices.
             ValueError: Interaction pairs list for alpha-alpha or beta-beta interactions
                 contained lower triangular pairs.
         """
         if interaction_pairs is None:
             interaction_pairs = (None, None, None)
         pairs_aa, pairs_ab, pairs_bb = interaction_pairs
-        validate_interaction_pairs(pairs_aa, ordered=False)
-        validate_interaction_pairs(pairs_ab, ordered=True)
-        validate_interaction_pairs(pairs_bb, ordered=False)
+        validate_interaction_pairs(pairs_aa, ordered=False, norb=norb)
+        validate_interaction_pairs(pairs_ab, ordered=True, norb=norb)
+        validate_interaction_pairs(pairs_bb, ordered=False, norb=norb)
         # Each same-spin diagonal Coulomb matrix has one parameter per upper triangular
         # entry unless indices are passed explicitly
         n_triu_indices = norb * (norb + 1) // 2
         n_params_aa = n_triu_indices if pairs_aa is None else len(pairs_aa)
         n_params_bb = n_triu_indices if pairs_bb is None else len(pairs_bb)
-        # The diffent-spin diagonal Coulomb matrix has norb**2 parameters unless indices
-        # are passed explicitly
+        # The different-spin diagonal Coulomb matrix has norb**2 parameters unless
+        # indices are passed explicitly
         n_params_ab = norb**2 if pairs_ab is None else len(pairs_ab)
         # Each orbital rotation has norb**2 parameters per spin
         return (
@@ -226,7 +245,7 @@ class UCJOpSpinUnbalanced(
             n_reps: The number of ansatz repetitions.
             interaction_pairs: Optional restrictions on allowed orbital interactions
                 for the diagonal Coulomb operators.
-                If specified, `interaction_pairs` should be a tuple of 3 lists,
+                If specified, ``interaction_pairs`` should be a tuple of 3 lists,
                 for alpha-alpha, alpha-beta, and beta-beta interactions, in that order.
                 Any list can be substituted with ``None`` to indicate no restrictions
                 on interactions.
@@ -247,6 +266,7 @@ class UCJOpSpinUnbalanced(
             ValueError: The number of parameters passed did not match the number
                 expected based on the function inputs.
             ValueError: Interaction pairs list contained duplicate interactions.
+            ValueError: Interaction pairs list contained out-of-range orbital indices.
             ValueError: Interaction pairs list for alpha-alpha or beta-beta interactions
                 contained lower triangular pairs.
         """
@@ -265,17 +285,11 @@ class UCJOpSpinUnbalanced(
         if interaction_pairs is None:
             interaction_pairs = (None, None, None)
         pairs_aa, pairs_ab, pairs_bb = interaction_pairs
-        mat_indices = cast(
-            list[tuple[int, int]], list(itertools.product(range(norb), repeat=2))
-        )
-        triu_indices = cast(
-            list[tuple[int, int]],
-            list(itertools.combinations_with_replacement(range(norb), 2)),
-        )
+        triu_indices = upper_triangular_indices(norb)
         if pairs_aa is None:
             pairs_aa = triu_indices
         if pairs_ab is None:
-            pairs_ab = mat_indices
+            pairs_ab = all_indices(norb)
         if pairs_bb is None:
             pairs_bb = triu_indices
         diag_coulomb_mats = np.zeros((n_reps, 3, norb, norb))
@@ -292,25 +306,15 @@ class UCJOpSpinUnbalanced(
                 )
                 index += n_params
             # Diag Coulomb matrices
-            if pairs_aa:
-                n_params = len(pairs_aa)
-                rows, cols = zip(*pairs_aa)
+            for indices, this_diag_coulomb_mat, symmetric in zip(
+                (pairs_aa, pairs_ab, pairs_bb), diag_coulomb_mat, (True, False, True)
+            ):
+                n_params = len(indices)
+                rows, cols = rows_and_cols(indices)
                 vals = params[index : index + n_params]
-                diag_coulomb_mat[0, cols, rows] = vals
-                diag_coulomb_mat[0, rows, cols] = vals
-                index += n_params
-            if pairs_ab:
-                n_params = len(pairs_ab)
-                rows, cols = zip(*pairs_ab)
-                vals = params[index : index + n_params]
-                diag_coulomb_mat[1, rows, cols] = vals
-                index += n_params
-            if pairs_bb:
-                n_params = len(pairs_bb)
-                rows, cols = zip(*pairs_bb)
-                vals = params[index : index + n_params]
-                diag_coulomb_mat[2, cols, rows] = vals
-                diag_coulomb_mat[2, rows, cols] = vals
+                if symmetric:
+                    this_diag_coulomb_mat[cols, rows] = vals
+                this_diag_coulomb_mat[rows, cols] = vals
                 index += n_params
         # Final orbital rotation
         final_orbital_rotation = None
@@ -340,7 +344,7 @@ class UCJOpSpinUnbalanced(
         r"""Convert the UCJ operator to a real-valued parameter vector.
 
         Note:
-            If `interaction_pairs` is specified, the returned parameter vector will
+            If ``interaction_pairs`` is specified, the returned parameter vector will
             incorporate only the diagonal Coulomb matrix entries corresponding to the
             specified interactions, so the original operator will not be recoverable
             from the parameter vector.
@@ -348,7 +352,7 @@ class UCJOpSpinUnbalanced(
         Args:
             interaction_pairs: Optional restrictions on allowed orbital interactions
                 for the diagonal Coulomb operators.
-                If specified, `interaction_pairs` should be a tuple of 3 lists,
+                If specified, ``interaction_pairs`` should be a tuple of 3 lists,
                 for alpha-alpha, alpha-beta, and beta-beta interactions, in that order.
                 Any list can be substituted with ``None`` to indicate no restrictions
                 on interactions.
@@ -365,6 +369,7 @@ class UCJOpSpinUnbalanced(
 
         Raises:
             ValueError: Interaction pairs list contained duplicate interactions.
+            ValueError: Interaction pairs list contained out-of-range orbital indices.
             ValueError: Interaction pairs list for alpha-alpha or beta-beta interactions
                 contained lower triangular pairs.
         """
@@ -379,17 +384,11 @@ class UCJOpSpinUnbalanced(
         if interaction_pairs is None:
             interaction_pairs = (None, None, None)
         pairs_aa, pairs_ab, pairs_bb = interaction_pairs
-        mat_indices = cast(
-            list[tuple[int, int]], list(itertools.product(range(norb), repeat=2))
-        )
-        triu_indices = cast(
-            list[tuple[int, int]],
-            list(itertools.combinations_with_replacement(range(norb), 2)),
-        )
+        triu_indices = upper_triangular_indices(norb)
         if pairs_aa is None:
             pairs_aa = triu_indices
         if pairs_ab is None:
-            pairs_ab = mat_indices
+            pairs_ab = all_indices(norb)
         if pairs_bb is None:
             pairs_bb = triu_indices
 
@@ -410,12 +409,11 @@ class UCJOpSpinUnbalanced(
                 (pairs_aa, pairs_ab, pairs_bb),
                 diag_coulomb_mat,
             ):
-                if indices:
-                    n_params = len(indices)
-                    params[index : index + n_params] = this_diag_coulomb_mat[
-                        tuple(zip(*indices))
-                    ]
-                    index += n_params
+                n_params = len(indices)
+                params[index : index + n_params] = this_diag_coulomb_mat[
+                    rows_and_cols(indices)
+                ]
+                index += n_params
         # Final orbital rotation
         if self.final_orbital_rotation is not None:
             n_params = norb**2
@@ -439,25 +437,46 @@ class UCJOpSpinUnbalanced(
         ]
         | None = None,
         tol: float = 1e-8,
+        optimize: bool = False,
+        regularization: float = 0,
+        multi_stage_start: int | None = None,
+        multi_stage_step: int | None = None,
+        validate: bool = True,
+        rtol: float = 1e-5,
+        atol: float = 1e-8,
+        **optimize_kwargs,
     ) -> UCJOpSpinUnbalanced:
         r"""Initialize the UCJ operator from t2 (and optionally t1) amplitudes.
 
         Performs a double factorization of the t2 amplitudes and constructs the
         ansatz repetitions from the terms of the decomposition, up to an optionally
-        specified number of repetitions. Terms are included in decreasing order
-        of the magnitude of the corresponding singular value in the factorization.
+        specified number of repetitions. Within the alpha-beta and same-spin terms,
+        repetitions are included in decreasing order of the magnitude of the
+        corresponding singular value or eigenvalue in the factorization. See the
+        description of ``n_reps`` for how repetitions are divided between the two.
 
         Args:
             t2: The t2 amplitudes. This should be a tuple of 3 Numpy arrays,
-                `(t2aa, t2ab, t2bb)`, containing the alpha-alpha, alpha-beta, and
-                beta-beta t2 amplitudes.
-            t1: The t1 amplitudes. This should be a pair of Numpy arrays, `(t1a, t1b)`,
-                containing the alpha and beta t1 amplitudes.
+                ``(t2aa, t2ab, t2bb)``, containing the alpha-alpha, alpha-beta, and
+                beta-beta t2 amplitudes. The same-spin amplitudes ``t2aa`` and
+                ``t2bb`` must be antisymmetric in the occupied indices and in the
+                virtual indices.
+            t1: The t1 amplitudes. This should be a pair of Numpy arrays,
+                ``(t1a, t1b)``, containing the alpha and beta t1 amplitudes.
             n_reps: The number of ansatz repetitions.
                 You can pass a single integer or a pair of integers.
-                If a single integer, terms from the alpha-beta t2 amplitudes are
-                used before including any terms from the alpha-alpha and beta-beta
-                t2 amplitudes. If a pair of integers, then the first integer specifies
+                If a single integer, the repetitions are divided between terms
+                from the alpha-beta t2 amplitudes and terms from the alpha-alpha and
+                beta-beta t2 amplitudes by selecting the repetitions with the largest
+                magnitudes. The magnitude of an alpha-beta repetition is the
+                corresponding singular value of the alpha-beta t2 amplitudes, and the
+                magnitude of a same-spin repetition is the root sum of squares of the
+                corresponding eigenvalues of the alpha-alpha and beta-beta t2
+                amplitudes, each scaled by :math:`1/\sqrt{2}`. With this scaling,
+                the squared magnitudes of all repetitions sum to the squared norm of
+                the t2 amplitudes in the spin-orbital basis, so every distinct
+                excitation counts equally.
+                If a pair of integers, then the first integer specifies
                 the number of terms to use from the alpha-beta t2 amplitudes,
                 and the second integer specifies the number of terms to use from the
                 alpha-alpha and beta-beta t2 amplitudes.
@@ -469,7 +488,7 @@ class UCJOpSpinUnbalanced(
                 of repetitions.
             interaction_pairs: Optional restrictions on allowed orbital interactions
                 for the diagonal Coulomb operators.
-                If specified, `interaction_pairs` should be a tuple of 3 lists,
+                If specified, ``interaction_pairs`` should be a tuple of 3 lists,
                 for alpha-alpha, alpha-beta, and beta-beta interactions, in that order.
                 Any list can be substituted with ``None`` to indicate no restrictions
                 on interactions.
@@ -485,91 +504,160 @@ class UCJOpSpinUnbalanced(
                 The error is defined as the maximum absolute difference between
                 an element of the original tensor and the corresponding element of
                 the reconstructed tensor.
+            optimize: Whether to optimize the tensors returned by the decomposition
+                to minimize the error in the factorization.
+            regularization: See
+                :func:`ffsim.linalg.double_factorized_t2_compressed` for a description
+                of this argument.
+                This argument is ignored if ``optimize`` is set to ``False``.
+            multi_stage_start: See
+                :func:`ffsim.linalg.double_factorized_t2_compressed` for a description
+                of this argument.
+                This argument is ignored if ``optimize`` is set to ``False``.
+            multi_stage_step: See
+                :func:`ffsim.linalg.double_factorized_t2_compressed` for a description
+                of this argument.
+                This argument is ignored if ``optimize`` is set to ``False``.
+            validate: Whether to validate the symmetry of the t2 amplitudes.
+            rtol: Relative numerical tolerance for validation checks.
+            atol: Absolute numerical tolerance for validation checks.
+            optimize_kwargs: Keyword arguments to pass to
+                :func:`scipy.optimize.minimize`. The default method is
+                ``"L-BFGS-B"``.
+                These arguments are ignored if ``optimize`` is set to ``False``.
 
         Returns:
             The UCJ operator with parameters initialized from the t2 amplitudes.
 
         Raises:
             ValueError: Interaction pairs list contained duplicate interactions.
+            ValueError: Interaction pairs list contained out-of-range orbital indices.
             ValueError: Interaction pairs list for alpha-alpha or beta-beta interactions
                 contained lower triangular pairs.
+            ValueError: The same-spin t2 amplitudes were not antisymmetric.
         """
-        if isinstance(n_reps, int) and n_reps <= 0:
-            raise ValueError(f"n_reps must be at least 1. Got {n_reps}.")
+        if isinstance(n_reps, (int, np.integer)):
+            n_reps = int(n_reps)
+            if n_reps <= 0:
+                raise ValueError(f"n_reps must be at least 1. Got {n_reps}.")
         if interaction_pairs is None:
             interaction_pairs = (None, None, None)
         pairs_aa, pairs_ab, pairs_bb = interaction_pairs
-        validate_interaction_pairs(pairs_aa, ordered=False)
-        validate_interaction_pairs(pairs_bb, ordered=True)
-        validate_interaction_pairs(pairs_bb, ordered=False)
-
         t2aa, t2ab, t2bb = t2
-        nocc_a, nocc_b, nvrt_a, _ = t2ab.shape
+        nocc_a, _, nvrt_a, _ = t2ab.shape
         norb = nocc_a + nvrt_a
+        validate_interaction_pairs(pairs_aa, ordered=False, norb=norb)
+        validate_interaction_pairs(pairs_ab, ordered=True, norb=norb)
+        validate_interaction_pairs(pairs_bb, ordered=False, norb=norb)
+        if validate:
+            validate_t2_antisymmetric(t2aa, name="t2aa", rtol=rtol, atol=atol)
+            validate_t2_antisymmetric(t2bb, name="t2bb", rtol=rtol, atol=atol)
 
-        # alpha-beta
+        # The uncompressed double factorizations determine the number of terms
+        # available for an integer n_reps to be divided between, and they serve as the
+        # initial guess for compression
         diag_coulomb_mats_ab, orbital_rotations_ab = (
             linalg.double_factorized_t2_alpha_beta(t2ab, tol=tol)
         )
-        # alpha-alpha and beta-beta
         diag_coulomb_mats_aa, orbital_rotations_aa = linalg.double_factorized_t2(
-            t2aa, tol=tol
+            0.5 * t2aa, tol=tol
         )
         diag_coulomb_mats_bb, orbital_rotations_bb = linalg.double_factorized_t2(
-            t2bb, tol=tol
+            0.5 * t2bb, tol=tol
         )
-        zero = np.zeros((norb, norb))
-        if len(diag_coulomb_mats_aa) or len(diag_coulomb_mats_bb):
-            diag_coulomb_mats_same_spin = np.stack(
-                [
-                    [mat_aa, zero, mat_bb]
-                    for mat_aa, mat_bb in itertools.zip_longest(
-                        diag_coulomb_mats_aa, diag_coulomb_mats_bb, fillvalue=zero
-                    )
-                ]
+
+        n_reps_ab: int | None
+        n_reps_same_spin: int | None
+        if n_reps is None:
+            n_reps_ab, n_reps_same_spin = None, None
+        elif isinstance(n_reps, int):
+            diag_coulomb_mats_same_spin, _ = _pair_same_spin(
+                diag_coulomb_mats_aa,
+                orbital_rotations_aa,
+                diag_coulomb_mats_bb,
+                orbital_rotations_bb,
             )
-            eye = np.eye(norb)
-            orbital_rotations_same_spin = np.stack(
-                [
-                    [orb_rot_aa, orb_rot_bb]
-                    for orb_rot_aa, orb_rot_bb in itertools.zip_longest(
-                        orbital_rotations_aa, orbital_rotations_bb, fillvalue=eye
-                    )
-                ]
+            n_reps_ab, n_reps_same_spin = _split_n_reps(
+                diag_coulomb_mats_ab, diag_coulomb_mats_same_spin, n_reps
             )
-        else:
-            diag_coulomb_mats_same_spin = np.empty((0, 3, norb, norb))
-            orbital_rotations_same_spin = np.empty((0, 2, norb, norb))
-        # concatenate
-        if n_reps is None or isinstance(n_reps, int):
-            diag_coulomb_mats = np.concatenate(
-                [diag_coulomb_mats_ab, diag_coulomb_mats_same_spin]
-            )[:n_reps]
-            orbital_rotations = np.concatenate(
-                [orbital_rotations_ab, orbital_rotations_same_spin]
-            )[:n_reps]
-            diag_coulomb_mats = _pad_diag_coulomb_mats(diag_coulomb_mats, n_reps)
-            orbital_rotations = _pad_orbital_rotations(orbital_rotations, n_reps)
         else:
             n_reps_ab, n_reps_same_spin = n_reps
-            diag_coulomb_mats_ab = _pad_diag_coulomb_mats(
-                diag_coulomb_mats_ab[:n_reps_ab], n_reps_ab
+            if n_reps_ab < 0:
+                raise ValueError(
+                    "Number of alpha-beta repetitions must be non-negative. "
+                    f"Got {n_reps_ab}."
+                )
+            if n_reps_same_spin < 0:
+                raise ValueError(
+                    "Number of same-spin repetitions must be non-negative. "
+                    f"Got {n_reps_same_spin}."
+                )
+
+        # A sector with no terms requested or available has nothing to optimize
+        if optimize and n_reps_ab != 0 and len(orbital_rotations_ab):
+            diag_coulomb_mats_ab, orbital_rotations_ab, _ = (
+                linalg.double_factorized_t2_alpha_beta_compressed(
+                    t2ab,
+                    initial_guess=(diag_coulomb_mats_ab, orbital_rotations_ab),
+                    max_terms=n_reps_ab,
+                    diag_coulomb_indices=interaction_pairs,
+                    regularization=regularization,
+                    multi_stage_start=multi_stage_start,
+                    multi_stage_step=multi_stage_step,
+                    **optimize_kwargs,
+                )
             )
-            orbital_rotations_ab = _pad_orbital_rotations(
-                orbital_rotations_ab[:n_reps_ab], n_reps_ab
+        if optimize and n_reps_same_spin != 0 and len(orbital_rotations_aa):
+            diag_coulomb_mats_aa, orbital_rotations_aa, _ = (
+                linalg.double_factorized_t2_compressed(
+                    0.5 * t2aa,
+                    initial_guess=(diag_coulomb_mats_aa, orbital_rotations_aa),
+                    max_terms=n_reps_same_spin,
+                    diag_coulomb_indices=pairs_aa,
+                    regularization=regularization,
+                    multi_stage_start=multi_stage_start,
+                    multi_stage_step=multi_stage_step,
+                    **optimize_kwargs,
+                )
             )
-            diag_coulomb_mats_same_spin = _pad_diag_coulomb_mats(
-                diag_coulomb_mats_same_spin[:n_reps_same_spin], n_reps_same_spin
+        if optimize and n_reps_same_spin != 0 and len(orbital_rotations_bb):
+            diag_coulomb_mats_bb, orbital_rotations_bb, _ = (
+                linalg.double_factorized_t2_compressed(
+                    0.5 * t2bb,
+                    initial_guess=(diag_coulomb_mats_bb, orbital_rotations_bb),
+                    max_terms=n_reps_same_spin,
+                    diag_coulomb_indices=pairs_bb,
+                    regularization=regularization,
+                    multi_stage_start=multi_stage_start,
+                    multi_stage_step=multi_stage_step,
+                    **optimize_kwargs,
+                )
             )
-            orbital_rotations_same_spin = _pad_orbital_rotations(
-                orbital_rotations_same_spin[:n_reps_same_spin], n_reps_same_spin
-            )
-            diag_coulomb_mats = np.concatenate(
-                [diag_coulomb_mats_ab, diag_coulomb_mats_same_spin]
-            )
-            orbital_rotations = np.concatenate(
-                [orbital_rotations_ab, orbital_rotations_same_spin]
-            )
+
+        diag_coulomb_mats_same_spin, orbital_rotations_same_spin = _pair_same_spin(
+            diag_coulomb_mats_aa,
+            orbital_rotations_aa,
+            diag_coulomb_mats_bb,
+            orbital_rotations_bb,
+        )
+
+        # Truncate and pad to the requested numbers of repetitions, then concatenate
+        diag_coulomb_mats = np.concatenate(
+            [
+                _pad_diag_coulomb_mats(diag_coulomb_mats_ab[:n_reps_ab], n_reps_ab),
+                _pad_diag_coulomb_mats(
+                    diag_coulomb_mats_same_spin[:n_reps_same_spin], n_reps_same_spin
+                ),
+            ]
+        )
+        orbital_rotations = np.concatenate(
+            [
+                _pad_orbital_rotations(orbital_rotations_ab[:n_reps_ab], n_reps_ab),
+                _pad_orbital_rotations(
+                    orbital_rotations_same_spin[:n_reps_same_spin], n_reps_same_spin
+                ),
+            ]
+        )
 
         final_orbital_rotation = None
         if t1 is not None:
@@ -582,25 +670,11 @@ class UCJOpSpinUnbalanced(
 
         # Zero out diagonal coulomb matrix entries if requested
         if pairs_aa is not None:
-            mask = np.zeros((norb, norb), dtype=bool)
-            if pairs_aa:
-                rows, cols = zip(*pairs_aa)
-                mask[rows, cols] = True
-                mask[cols, rows] = True
-            diag_coulomb_mats[:, 0] *= mask
+            diag_coulomb_mats[:, 0] *= mask_from_indices(norb, pairs_aa, symmetric=True)
         if pairs_ab is not None:
-            mask = np.zeros((norb, norb), dtype=bool)
-            if pairs_ab:
-                rows, cols = zip(*pairs_ab)
-                mask[rows, cols] = True
-            diag_coulomb_mats[:, 1] *= mask
+            diag_coulomb_mats[:, 1] *= mask_from_indices(norb, pairs_ab)
         if pairs_bb is not None:
-            mask = np.zeros((norb, norb), dtype=bool)
-            if pairs_bb:
-                rows, cols = zip(*pairs_bb)
-                mask[rows, cols] = True
-                mask[cols, rows] = True
-            diag_coulomb_mats[:, 2] *= mask
+            diag_coulomb_mats[:, 2] *= mask_from_indices(norb, pairs_bb, symmetric=True)
 
         return UCJOpSpinUnbalanced(
             diag_coulomb_mats=diag_coulomb_mats,
@@ -613,12 +687,12 @@ class UCJOpSpinUnbalanced(
     ) -> np.ndarray:
         if isinstance(nelec, int):
             return NotImplemented
-        if copy:
-            vec = vec.copy()
+        vec = as_complex_state_vector(vec, copy=copy)
+        orbital_rotations = as_double_precision(self.orbital_rotations)
         eye = np.eye(norb)
         current_basis = np.stack([eye, eye])
         for diag_coulomb_mat, orbital_rotation in zip(
-            self.diag_coulomb_mats, self.orbital_rotations
+            self.diag_coulomb_mats, orbital_rotations
         ):
             vec = gates.apply_orbital_rotation(
                 vec,
@@ -643,7 +717,7 @@ class UCJOpSpinUnbalanced(
         else:
             vec = gates.apply_orbital_rotation(
                 vec,
-                self.final_orbital_rotation @ current_basis,
+                as_double_precision(self.final_orbital_rotation) @ current_basis,
                 norb=norb,
                 nelec=nelec,
                 copy=False,
@@ -675,6 +749,84 @@ class UCJOpSpinUnbalanced(
         return NotImplemented
 
 
+def _pair_same_spin(
+    diag_coulomb_mats_aa: np.ndarray,
+    orbital_rotations_aa: np.ndarray,
+    diag_coulomb_mats_bb: np.ndarray,
+    orbital_rotations_bb: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Pair up alpha-alpha and beta-beta terms, in order, into same-spin repetitions.
+
+    If one spin sector has fewer terms, it is padded with zero diagonal Coulomb
+    matrices and identity orbital rotations.
+    """
+    _, norb, _ = diag_coulomb_mats_aa.shape
+    zero = np.zeros((norb, norb))
+    eye = np.eye(norb)
+    diag_coulomb_mats = np.array(
+        [
+            [mat_aa, zero, mat_bb]
+            for mat_aa, mat_bb in itertools.zip_longest(
+                diag_coulomb_mats_aa, diag_coulomb_mats_bb, fillvalue=zero
+            )
+        ]
+    ).reshape(-1, 3, norb, norb)
+    orbital_rotations = np.array(
+        [
+            [orb_rot_aa, orb_rot_bb]
+            for orb_rot_aa, orb_rot_bb in itertools.zip_longest(
+                orbital_rotations_aa, orbital_rotations_bb, fillvalue=eye
+            )
+        ],
+        dtype=complex,
+    ).reshape(-1, 2, norb, norb)
+    return diag_coulomb_mats, orbital_rotations
+
+
+def _split_n_reps(
+    diag_coulomb_mats_ab: np.ndarray,
+    diag_coulomb_mats_same_spin: np.ndarray,
+    n_reps: int,
+) -> tuple[int, int]:
+    """Divide repetitions between alpha-beta and same-spin terms.
+
+    The diagonal Coulomb matrices are those of the exact double factorizations. Each
+    repetition is weighted by its contribution to the squared norm of the t2
+    amplitudes in the spin-orbital basis, so that every distinct excitation counts
+    equally. For an alpha-beta repetition this is the squared Frobenius norm of its
+    diagonal Coulomb matrix in the spin-orbital basis, which is the square of a
+    singular value of the alpha-beta t2 amplitudes. A same-spin diagonal Coulomb
+    matrix factorizes half of the same-spin t2 amplitudes, because its alpha-alpha
+    and beta-beta blocks act on each pair of orbitals in both orders, so its weight
+    is twice its squared Frobenius norm. This is half the sum of the squares of an
+    eigenvalue of the alpha-alpha and of the beta-beta t2 amplitudes. The ``n_reps``
+    repetitions with the largest weights are selected. Any repetitions beyond the
+    total number of terms are assigned to the same-spin terms, which are padded with
+    identities.
+    """
+    weights = np.concatenate(
+        [
+            _spin_orbital_norms_squared(diag_coulomb_mats_ab),
+            2 * _spin_orbital_norms_squared(diag_coulomb_mats_same_spin),
+        ]
+    )
+    # Only the number of selected alpha-beta repetitions matters, so the ordering of
+    # nearly equal weights within each group does not affect the result
+    selected = np.argsort(-weights, kind="stable")[:n_reps]
+    n_reps_ab = int(np.count_nonzero(selected < len(diag_coulomb_mats_ab)))
+    return n_reps_ab, n_reps - n_reps_ab
+
+
+def _spin_orbital_norms_squared(diag_coulomb_mats: np.ndarray) -> np.ndarray:
+    """Squared Frobenius norms of diagonal Coulomb matrices in the spin-orbital basis.
+
+    The alpha-beta block appears twice in the spin-orbital matrix, once above and
+    once below the diagonal.
+    """
+    mats_aa, mats_ab, mats_bb = np.moveaxis(np.abs(diag_coulomb_mats) ** 2, -3, 0)
+    return np.sum(mats_aa + 2 * mats_ab + mats_bb, axis=(-2, -1))
+
+
 def _pad_diag_coulomb_mats(diag_coulomb_mats: np.ndarray, n_reps: int | None):
     n_vecs, _, norb, _ = diag_coulomb_mats.shape
     if n_reps is not None and n_vecs < n_reps:
@@ -698,3 +850,81 @@ def _pad_orbital_rotations(orbital_rotations: np.ndarray, n_reps: int | None):
             ]
         )
     return orbital_rotations
+
+
+def ucj_op_spin_unbalanced_from_parameters_jax(
+    params: jax.Array,
+    *,
+    norb: int,
+    n_reps: int,
+    interaction_pairs: tuple[
+        list[tuple[int, int]] | None,
+        list[tuple[int, int]] | None,
+        list[tuple[int, int]] | None,
+    ]
+    | None = None,
+    with_final_orbital_rotation: bool = False,
+) -> tuple[jax.Array, jax.Array, jax.Array | None]:
+    """JAX version of UCJOpSpinUnbalanced.from_parameters.
+
+    Returns:
+        The diagonal Coulomb matrices, orbital rotations, and final orbital rotation
+        (or None), with the same shapes as the corresponding attributes of
+        UCJOpSpinUnbalanced.
+    """
+    n_params = UCJOpSpinUnbalanced.n_params(
+        norb,
+        n_reps,
+        interaction_pairs=interaction_pairs,
+        with_final_orbital_rotation=with_final_orbital_rotation,
+    )
+    if len(params) != n_params:
+        raise ValueError(
+            "The number of parameters passed did not match the number expected "
+            "based on the function inputs. "
+            f"Expected {n_params} but got {len(params)}."
+        )
+    if interaction_pairs is None:
+        interaction_pairs = (None, None, None)
+    pairs_aa, pairs_ab, pairs_bb = interaction_pairs
+    triu_indices = upper_triangular_indices(norb)
+    if pairs_aa is None:
+        pairs_aa = triu_indices
+    if pairs_ab is None:
+        pairs_ab = all_indices(norb)
+    if pairs_bb is None:
+        pairs_bb = triu_indices
+    diag_coulomb_mats = jnp.zeros((n_reps, 3, norb, norb))
+    orbital_rotations = jnp.zeros((n_reps, 2, norb, norb), dtype=complex)
+    index = 0
+    for rep in range(n_reps):
+        # Orbital rotations
+        n_params = norb**2
+        for sigma in range(2):
+            orbital_rotations = orbital_rotations.at[rep, sigma].set(
+                unitary_from_parameters_jax(params[index : index + n_params], norb)
+            )
+            index += n_params
+        # Diag Coulomb matrices
+        for i, (indices, symmetric) in enumerate(
+            zip((pairs_aa, pairs_ab, pairs_bb), (True, False, True))
+        ):
+            n_params = len(indices)
+            vals = params[index : index + n_params]
+            diag_coulomb_mats = diag_coulomb_mats.at[rep, i].set(
+                real_symmetric_from_parameters_jax(vals, norb, indices)
+                if symmetric
+                else real_matrices_from_parameters_jax(vals, norb, 1, indices)[0]
+            )
+            index += n_params
+    # Final orbital rotation
+    final_orbital_rotation = None
+    if with_final_orbital_rotation:
+        final_orbital_rotation = jnp.zeros((2, norb, norb), dtype=complex)
+        n_params = norb**2
+        for sigma in range(2):
+            final_orbital_rotation = final_orbital_rotation.at[sigma].set(
+                unitary_from_parameters_jax(params[index : index + n_params], norb)
+            )
+            index += n_params
+    return diag_coulomb_mats, orbital_rotations, final_orbital_rotation

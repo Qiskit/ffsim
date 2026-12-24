@@ -4,11 +4,16 @@
 :maxdepth: 1
 
 sample-from-state-vectors
-simulate-lucj
+compute-expectation-values
+save-and-load-objects
+simulate-vqe
 simulate-trotter-mol-ham
 simulate-trotter-hubbard
+ucj-energy
+sample-slater
+optimize-orbitals
 entanglement-forging
-fermion-operator
+compress-orbital-rotation
 qiskit-lucj
 qiskit-trotter
 qiskit-circuits-sim

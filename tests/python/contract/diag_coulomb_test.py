@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -19,15 +21,18 @@ import pytest
 
 import ffsim
 
+RNG = np.random.default_rng(53988631206851184959832541943701474254)
 
-@pytest.mark.parametrize("norb, nelec", ffsim.testing.generate_norb_nelec(range(6)))
+
+@pytest.mark.parametrize(
+    "norb, nelec", ffsim.testing.generate_norb_nelec(exhaustive=False)
+)
 def test_contract_diag_coulomb_num_rep_symmetric_spin(
     norb: int, nelec: tuple[int, int]
 ):
     """Test contracting a diagonal Coulomb matrix, symmetric spin."""
-    rng = np.random.default_rng()
     n_alpha, n_beta = nelec
-    mat = ffsim.random.random_real_symmetric_matrix(norb, seed=rng)
+    mat = ffsim.random.random_real_symmetric_matrix(norb, seed=RNG)
     for alpha_orbitals in itertools.combinations(range(norb), n_alpha):
         for beta_orbitals in itertools.combinations(range(norb), n_beta):
             occupied_orbitals = (alpha_orbitals, beta_orbitals)
@@ -47,16 +52,17 @@ def test_contract_diag_coulomb_num_rep_symmetric_spin(
             np.testing.assert_allclose(result, expected)
 
 
-@pytest.mark.parametrize("norb, nelec", ffsim.testing.generate_norb_nelec(range(6)))
+@pytest.mark.parametrize(
+    "norb, nelec", ffsim.testing.generate_norb_nelec(exhaustive=False)
+)
 def test_contract_diag_coulomb_num_rep_asymmetric_spin(
     norb: int, nelec: tuple[int, int]
 ):
     """Test contracting a diagonal Coulomb matrix, asymmetric spin."""
-    rng = np.random.default_rng()
     n_alpha, n_beta = nelec
-    mat_aa = ffsim.random.random_real_symmetric_matrix(norb, seed=rng)
-    mat_ab = rng.standard_normal((norb, norb))
-    mat_bb = ffsim.random.random_real_symmetric_matrix(norb, seed=rng)
+    mat_aa = ffsim.random.random_real_symmetric_matrix(norb, seed=RNG)
+    mat_ab = RNG.standard_normal((norb, norb))
+    mat_bb = ffsim.random.random_real_symmetric_matrix(norb, seed=RNG)
     for alpha_orbitals in itertools.combinations(range(norb), n_alpha):
         for beta_orbitals in itertools.combinations(range(norb), n_beta):
             occupied_orbitals = (alpha_orbitals, beta_orbitals)
@@ -123,12 +129,13 @@ def test_contract_diag_coulomb_num_rep_asymmetric_spin(
             np.testing.assert_allclose(result, expected)
 
 
-@pytest.mark.parametrize("norb, nelec", ffsim.testing.generate_norb_nelec(range(6)))
+@pytest.mark.parametrize(
+    "norb, nelec", ffsim.testing.generate_norb_nelec(exhaustive=False)
+)
 def test_contract_diag_coulomb_z_rep_symmetric_spin(norb: int, nelec: tuple[int, int]):
     """Test contracting a diagonal Coulomb matrix in the Z representation."""
-    rng = np.random.default_rng()
     n_alpha, n_beta = nelec
-    mat = ffsim.random.random_real_symmetric_matrix(norb, seed=rng)
+    mat = ffsim.random.random_real_symmetric_matrix(norb, seed=RNG)
     for alpha_orbitals in itertools.combinations(range(norb), n_alpha):
         for beta_orbitals in itertools.combinations(range(norb), n_beta):
             occupied_orbitals = (alpha_orbitals, beta_orbitals)
@@ -151,14 +158,15 @@ def test_contract_diag_coulomb_z_rep_symmetric_spin(norb: int, nelec: tuple[int,
             np.testing.assert_allclose(result, expected)
 
 
-@pytest.mark.parametrize("norb, nelec", ffsim.testing.generate_norb_nelec(range(6)))
+@pytest.mark.parametrize(
+    "norb, nelec", ffsim.testing.generate_norb_nelec(exhaustive=False)
+)
 def test_contract_diag_coulomb_z_rep_asymmetric_spin(norb: int, nelec: tuple[int, int]):
     """Test contracting a diagonal Coulomb matrix in the Z representation."""
-    rng = np.random.default_rng()
     n_alpha, n_beta = nelec
-    mat_aa = ffsim.random.random_real_symmetric_matrix(norb, seed=rng)
-    mat_ab = rng.standard_normal((norb, norb))
-    mat_bb = ffsim.random.random_real_symmetric_matrix(norb, seed=rng)
+    mat_aa = ffsim.random.random_real_symmetric_matrix(norb, seed=RNG)
+    mat_ab = RNG.standard_normal((norb, norb))
+    mat_bb = ffsim.random.random_real_symmetric_matrix(norb, seed=RNG)
     for alpha_orbitals in itertools.combinations(range(norb), n_alpha):
         for beta_orbitals in itertools.combinations(range(norb), n_beta):
             occupied_orbitals = (alpha_orbitals, beta_orbitals)
@@ -248,15 +256,14 @@ def test_contract_diag_coulomb_z_rep_asymmetric_spin(norb: int, nelec: tuple[int
 def test_diag_coulomb_to_linop():
     """Test converting a diagonal Coulomb matrix to a linear operator."""
     norb = 5
-    rng = np.random.default_rng()
-    n_alpha = int(rng.integers(1, norb + 1))
-    n_beta = int(rng.integers(1, norb + 1))
+    n_alpha = int(RNG.integers(1, norb + 1))
+    n_beta = int(RNG.integers(1, norb + 1))
     nelec = (n_alpha, n_beta)
     dim = ffsim.dim(norb, nelec)
 
-    mat = ffsim.random.random_real_symmetric_matrix(norb, seed=rng)
-    orbital_rotation = ffsim.random.random_unitary(norb, seed=rng)
-    vec = ffsim.random.random_state_vector(dim, seed=rng)
+    mat = ffsim.random.random_real_symmetric_matrix(norb, seed=RNG)
+    orbital_rotation = ffsim.random.random_unitary(norb, seed=RNG)
+    vec = ffsim.random.random_state_vector(dim, seed=RNG)
 
     linop = ffsim.contract.diag_coulomb_linop(
         mat, norb=norb, nelec=nelec, orbital_rotation=orbital_rotation
@@ -274,3 +281,48 @@ def test_diag_coulomb_to_linop():
     )
 
     np.testing.assert_allclose(result, expected)
+
+
+def test_contract_diag_coulomb_integer_matrix():
+    """contract_diag_coulomb accepts integer matrices."""
+    norb, nelec = 4, (2, 2)
+    vec = ffsim.random.random_state_vector(ffsim.dim(norb, nelec), seed=RNG)
+    mat = RNG.integers(-3, 4, size=(norb, norb))
+    mat = mat + mat.T
+    float_mat = mat.astype(float)
+    # Annotated because mypy otherwise infers tuple[object, object] for the pairs
+    mat_pairs: list[
+        tuple[
+            np.ndarray | tuple[np.ndarray | None, np.ndarray | None, np.ndarray | None],
+            np.ndarray | tuple[np.ndarray | None, np.ndarray | None, np.ndarray | None],
+        ]
+    ] = [
+        (mat, float_mat),
+        ((mat, None, mat), (float_mat, None, float_mat)),
+    ]
+    for z_representation in [False, True]:
+        for int_mat, double_mat in mat_pairs:
+            result = ffsim.contract.contract_diag_coulomb(
+                vec,
+                int_mat,
+                norb=norb,
+                nelec=nelec,
+                z_representation=z_representation,
+            )
+            expected = ffsim.contract.contract_diag_coulomb(
+                vec,
+                double_mat,
+                norb=norb,
+                nelec=nelec,
+                z_representation=z_representation,
+            )
+            np.testing.assert_allclose(result, expected)
+
+
+def test_contract_diag_coulomb_rejects_complex_coefficients():
+    """contract_diag_coulomb rejects complex coefficients instead of truncating them."""
+    norb, nelec = 4, (2, 2)
+    vec = ffsim.random.random_state_vector(ffsim.dim(norb, nelec), seed=RNG)
+    mat = ffsim.random.random_real_symmetric_matrix(norb, seed=RNG) * (1 + 1j)
+    with pytest.raises(TypeError):
+        ffsim.contract.contract_diag_coulomb(vec, mat, norb=norb, nelec=nelec)

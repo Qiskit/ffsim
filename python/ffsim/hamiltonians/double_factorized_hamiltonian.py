@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -19,12 +21,14 @@ from scipy.sparse.linalg import LinearOperator
 from ffsim import protocols
 from ffsim.contract.diag_coulomb import diag_coulomb_linop
 from ffsim.contract.num_op_sum import num_op_sum_linop
-from ffsim.dimensions import dim
 from ffsim.hamiltonians.molecular_hamiltonian import MolecularHamiltonian
-from ffsim.linalg import double_factorized
+from ffsim.linalg import double_factorized, double_factorized_compressed
 from ffsim.operators import FermionOperator
+from ffsim.serialization import _register_serializable
+from ffsim.states.dimensions import dim
 
 
+@_register_serializable(name="ffsim.DoubleFactorizedHamiltonian")
 @dataclasses.dataclass(frozen=True)
 class DoubleFactorizedHamiltonian(
     protocols.SupportsApproximateEquality,
@@ -38,19 +42,19 @@ class DoubleFactorizedHamiltonian(
 
     .. math::
 
-        H = \sum_{\sigma, pq} \kappa_{pq} a^\dagger_{\sigma, p} a_{\sigma, q}
-        + \frac12 \sum_t \sum_{\sigma\tau, ij}
-        Z^{(t)}_{ij} n^{(t)}_{\sigma, i} n^{(t)}_{\tau, j}
-        + \text{constant}'.
+        H = \sum_{\substack{pq \\ \sigma}} \kappa_{pq} a^\dagger_{p\sigma} a_{q\sigma}
+        + \frac12 \sum_t \sum_{\substack{ij \\ \sigma\tau}}
+        J^{(t)}_{ij} n^{(t)}_{i\sigma} n^{(t)}_{j\tau}
+        + \text{constant}.
 
     where
 
     .. math::
 
-        n^{(t)}_{\sigma, i} = \sum_{pq} U^{(t)}_{pi}
-        a^\dagger_{\sigma, p} a_{\sigma, q} U^{(t)}_{qi}.
+        n^{(t)}_{i\sigma} = \sum_{pq} U^{(t)}_{pi}
+        a^\dagger_{p\sigma} a_{q\sigma} U^{(t)*}_{qi}.
 
-    Here each :math:`U^{(t)}` is a unitary matrix and each :math:`Z^{(t)}`
+    Here each :math:`U^{(t)}` is a unitary matrix and each :math:`J^{(t)}`
     is a real symmetric matrix.
 
     **"Z" representation**
@@ -62,44 +66,41 @@ class DoubleFactorizedHamiltonian(
 
     .. math::
 
-        n^{(t)}_{\sigma, i} = \frac{(1 - z^{(t)}_{\sigma, i})}{2}
+        n^{(t)}_{i\sigma} = \frac{(1 - z^{(t)}_{i\sigma})}{2}
 
-    where :math:`z^{(t)}_{\sigma, i}` is the Pauli Z operator in the rotated basis.
+    where :math:`z^{(t)}_{i\sigma}` is the Pauli Z operator in the rotated basis.
     The "Z" representation is obtained by rewriting the two-body part in terms
     of these Pauli Z operators and updating the one-body term as appropriate:
 
     .. math::
 
-        H = \sum_{\sigma, pq} \kappa'_{pq} a^\dagger_{\sigma, p} a_{\sigma, q}
-        + \frac18 \sum_t \sum_{\sigma\tau, ij}^*
-        Z^{(t)}_{ij} z^{(t)}_{\sigma, i} z^{(t)}_{\tau, j}
+        H = \sum_{\substack{pq \\ \sigma}} \kappa'_{pq} a^\dagger_{p\sigma} a_{q\sigma}
+        + \frac18 \sum_t \sum_{\substack{ij \\ \sigma\tau}}^*
+        J^{(t)}_{ij} z^{(t)}_{i\sigma} z^{(t)}_{j\tau}
         + \text{constant}''
 
-    where the asterisk denotes summation over indices :math:`\sigma\tau, ij`
+    where the asterisk denotes summation over indices :math:`ij, \sigma\tau`
     where :math:`\sigma \neq \tau` or :math:`i \neq j`.
 
     References:
-        - `Low rank representations for quantum simulation of electronic structure`_
-        - `Quantum Filter Diagonalization with Double-Factorized Hamiltonians`_
+        - `Motta et al., "Low rank representations for quantum simulation of electronic structure" (2021)`_
+        - `Cohn, Motta, and Parrish, "Quantum Filter Diagonalization with Double-Factorized Hamiltonians" (2021)`_
 
-    Attributes:
-        one_body_tensor (np.ndarray): The one-body tensor :math:`\kappa`.
-        diag_coulomb_mats (np.ndarray): The diagonal Coulomb matrices.
-        orbital_rotations (np.ndarray): The orbital rotations.
-        constant (float): The constant.
-        z_representation (bool): Whether the Hamiltonian is in the "Z" representation
-            rather than the "number" representation.
-
-    .. _Low rank representations for quantum simulation of electronic structure: https://arxiv.org/abs/1808.02625
-    .. _Quantum Filter Diagonalization with Double-Factorized Hamiltonians: https://arxiv.org/abs/2104.08957
-    .. _scipy.optimize.minimize: https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.minimize.html
-    """
+    .. _Motta et al., "Low rank representations for quantum simulation of electronic structure" (2021): https://arxiv.org/abs/1808.02625
+    .. _Cohn, Motta, and Parrish, "Quantum Filter Diagonalization with Double-Factorized Hamiltonians" (2021): https://arxiv.org/abs/2104.08957
+    """  # noqa: E501
 
     one_body_tensor: np.ndarray
+    r"""The one-body tensor :math:`\kappa`."""
     diag_coulomb_mats: np.ndarray
+    """The diagonal Coulomb matrices."""
     orbital_rotations: np.ndarray
+    """The orbital rotations."""
     constant: float = 0.0
+    """The constant."""
     z_representation: bool = False
+    """Whether the Hamiltonian is in the "Z" representation rather than the "number"
+    representation."""
 
     @property
     def norb(self) -> int:
@@ -146,11 +147,9 @@ class DoubleFactorizedHamiltonian(
         tol: float = 1e-8,
         max_vecs: int | None = None,
         optimize: bool = False,
-        method: str = "L-BFGS-B",
-        callback=None,
-        options: dict | None = None,
         diag_coulomb_indices: list[tuple[int, int]] | None = None,
         cholesky: bool = True,
+        **optimize_kwargs,
     ) -> DoubleFactorizedHamiltonian:
         r"""Initialize a DoubleFactorizedHamiltonian from a MolecularHamiltonian.
 
@@ -161,8 +160,9 @@ class DoubleFactorizedHamiltonian(
         results.
 
         See :class:`DoubleFactorizedHamiltonian` for a description of the
-        `z_representation` argument. See :func:`ffsim.linalg.double_factorized` for a
-        description of the rest of the arguments.
+        ``z_representation`` argument. See :func:`ffsim.linalg.double_factorized` and
+        :func:`ffsim.linalg.double_factorized_compressed` for a description of the rest
+        of the arguments.
 
         Args:
             hamiltonian: The Hamiltonian whose double-factorized representation to
@@ -176,22 +176,20 @@ class DoubleFactorizedHamiltonian(
             max_vecs: An optional limit on the number of terms to keep in the
                 decomposition of the two-body tensor. This argument overrides ``tol``.
             optimize: Whether to optimize the tensors returned by the decomposition.
-            method: The optimization method. See the documentation of
-                `scipy.optimize.minimize`_ for possible values.
-            callback: Callback function for the optimization. See the documentation of
-                `scipy.optimize.minimize`_ for usage.
-            options: Options for the optimization. See the documentation of
-                `scipy.optimize.minimize`_ for usage.
             diag_coulomb_indices: Allowed indices for nonzero values of the diagonal
                 Coulomb matrices. Matrix entries corresponding to indices not in this
                 list will be set to zero. This list should contain only upper
                 triangular indices, i.e., pairs :math:`(i, j)` where :math:`i \leq j`.
                 Passing a list with lower triangular indices will raise an error.
-                This parameter is only used if `optimize` is set to True.
+                This parameter is only used if ``optimize`` is set to True.
             cholesky: Whether to perform the factorization using a modified Cholesky
                 decomposition. If False, a full eigenvalue decomposition is used
                 instead, which can be much more expensive. This argument is ignored if
-                `optimize` is set to True.
+                ``optimize`` is set to True.
+            optimize_kwargs: Keyword arguments to pass to
+                :func:`scipy.optimize.minimize`. The default method is
+                ``"L-BFGS-B"``.
+                These arguments are ignored if ``optimize`` is set to ``False``.
 
         Returns:
             The double-factorized Hamiltonian.
@@ -204,13 +202,17 @@ class DoubleFactorizedHamiltonian(
             hamiltonian.two_body_tensor,
             tol=tol,
             max_vecs=max_vecs,
-            optimize=optimize,
-            method=method,
-            callback=callback,
-            options=options,
-            diag_coulomb_indices=diag_coulomb_indices,
-            cholesky=cholesky,
+            # Compression always starts from the Cholesky factorization
+            cholesky=cholesky or optimize,
         )
+        # The compression requires at least one term
+        if optimize and len(orbital_rotations):
+            diag_coulomb_mats, orbital_rotations, _ = double_factorized_compressed(
+                hamiltonian.two_body_tensor,
+                initial_guess=(diag_coulomb_mats, orbital_rotations),
+                diag_coulomb_indices=diag_coulomb_indices,
+                **optimize_kwargs,
+            )
         df_hamiltonian = DoubleFactorizedHamiltonian(
             one_body_tensor=one_body_tensor,
             diag_coulomb_mats=diag_coulomb_mats,

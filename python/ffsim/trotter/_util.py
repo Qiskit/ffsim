@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -30,9 +32,9 @@ def simulate_trotter_step_iterator_symmetric(
 ) -> Iterator[tuple[int, float]]:
     # Reference:
     # Masuo Suzuki
-    # General theory of fractal path integrals with applications to many‐body theories
+    # General theory of fractal path integrals with applications to many-body theories
     # and statistical physics
-    # J. Math. Phys. 32, 400–407 (1991)
+    # J. Math. Phys. 32, 400-407 (1991)
     # https://doi.org/10.1063/1.529425
     if order == 1:
         for i in range(n_terms - 1):

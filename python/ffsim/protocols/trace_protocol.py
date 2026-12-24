@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -13,6 +15,8 @@
 from __future__ import annotations
 
 from typing import Any, Protocol
+
+import numpy as np
 
 
 class SupportsTrace(Protocol):
@@ -35,7 +39,11 @@ def trace(obj: Any, norb: int, nelec: int | tuple[int, int]) -> float:
     method = getattr(obj, "_trace_", None)
     if method is not None:
         return method(norb=norb, nelec=nelec)
+    method = getattr(obj, "_diag_", None)
+    if method is not None:
+        return np.sum(method(norb=norb, nelec=nelec))
     raise TypeError(
         f"Could not compute trace of object of type {type(obj)}.\n"
-        "The object did not have a _trace_ method that returned the trace."
+        "The object did not have a _trace_ method that returned the trace, or "
+        "a _diag_ method that returned its diagonal entries."
     )

@@ -12,6 +12,20 @@
 :end-before: <!-- end installation -->
 ```
 
+## Get started
+
+```{include} ../README.md
+:start-after: <!-- start get-started -->
+:end-before: <!-- end get-started -->
+```
+
+## Multithreading
+
+```{include} ../README.md
+:start-after: <!-- start multithreading -->
+:end-before: <!-- end multithreading -->
+```
+
 ## Code example
 
 ```{include} ../README.md
@@ -36,8 +50,8 @@ tutorials/index
 explanations/index
 how-to-guides/index
 api/index
-GitHub <https://github.com/qiskit-community/ffsim>
-Developer guide <https://github.com/qiskit-community/ffsim/blob/main/CONTRIBUTING.md>
-Release notes <https://github.com/qiskit-community/ffsim/releases>
-Development branch docs <https://qiskit-community.github.io/ffsim/dev/>
+GitHub <https://github.com/Qiskit/ffsim>
+Developer guide <https://github.com/Qiskit/ffsim/blob/main/CONTRIBUTING.md>
+Release notes <https://github.com/Qiskit/ffsim/releases>
+Development branch docs <https://qiskit.github.io/ffsim/dev/>
 ```

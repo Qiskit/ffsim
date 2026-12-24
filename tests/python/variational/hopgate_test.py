@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -17,12 +19,13 @@ import numpy as np
 
 import ffsim
 
+RNG = np.random.default_rng(93168499419216758993474429408133009477)
+
 
 def test_parameters_roundtrip():
     """Test converting to and back from parameters gives consistent results."""
     norb = 5
     n_reps = 2
-    rng = np.random.default_rng()
 
     def ncycles(iterable, n):
         "Returns the sequence elements n times"
@@ -30,7 +33,7 @@ def test_parameters_roundtrip():
 
     pairs = itertools.combinations(range(norb), 2)
     interaction_pairs = list(ncycles(pairs, n_reps))
-    thetas = rng.uniform(-np.pi, np.pi, size=len(interaction_pairs))
+    thetas = RNG.uniform(-np.pi, np.pi, size=len(interaction_pairs))
     final_orbital_rotation = ffsim.random.random_unitary(norb)
 
     operator = ffsim.HopGateAnsatzOperator(

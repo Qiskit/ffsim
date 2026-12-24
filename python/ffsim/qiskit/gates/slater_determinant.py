@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2024.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -20,10 +22,8 @@ import numpy as np
 from qiskit import QuantumCircuit, QuantumRegister
 from qiskit.circuit import CircuitInstruction, Gate, Qubit
 from qiskit.circuit.library import GlobalPhaseGate, XGate, XXPlusYYGate
-from scipy.linalg.lapack import zrot
 
 from ffsim import linalg
-from ffsim.linalg.givens import GivensRotation, zrotg
 from ffsim.qiskit.gates.orbital_rotation import _validate_orbital_rotation
 from ffsim.states.slater import _permutation_sign
 
@@ -36,8 +36,8 @@ class PrepareHartreeFockJW(Gate):
     This gate is meant to be applied to the all zeros state. It decomposes simply as
     a sequence of X gates that prepares the Hartree-Fock electronic configuration.
 
-    This gate assumes that qubits are ordered such that the first `norb` qubits
-    correspond to the alpha orbitals and the last `norb` qubits correspond to the
+    This gate assumes that qubits are ordered such that the first ``norb`` qubits
+    correspond to the alpha orbitals and the last ``norb`` qubits correspond to the
     beta orbitals.
     """
 
@@ -57,7 +57,7 @@ class PrepareHartreeFockJW(Gate):
 
     def _define(self):
         """Gate decomposition."""
-        qubits = QuantumRegister(self.num_qubits)
+        qubits = QuantumRegister(self.num_qubits, name="q")
         circuit = QuantumCircuit(qubits, name=self.name)
         n_alpha, n_beta = self.nelec
         circuit.append(
@@ -87,7 +87,7 @@ class PrepareHartreeFockSpinlessJW(Gate):
 
     def _define(self):
         """Gate decomposition."""
-        qubits = QuantumRegister(self.num_qubits)
+        qubits = QuantumRegister(self.num_qubits, name="q")
         circuit = QuantumCircuit(qubits, name=self.name)
         circuit.append(
             PrepareSlaterDeterminantSpinlessJW(self.norb, range(self.nelec)),
@@ -118,14 +118,15 @@ class PrepareSlaterDeterminantJW(Gate):
     to any other state is not guaranteed. The global phase of the prepared state may
     be arbitrary.
 
-    This gate assumes that qubits are ordered such that the first `norb` qubits
-    correspond to the alpha orbitals and the last `norb` qubits correspond to the
+    This gate assumes that qubits are ordered such that the first ``norb`` qubits
+    correspond to the alpha orbitals and the last ``norb`` qubits correspond to the
     beta orbitals.
 
-    Reference: `arXiv:1711.05395`_
+    References:
+        - `Jiang et al., "Quantum algorithms to simulate many-body physics of correlated fermions" (2018)`_
 
-    .. _arXiv:1711.05395: https://arxiv.org/abs/1711.05395
-    """
+    .. _Jiang et al., "Quantum algorithms to simulate many-body physics of correlated fermions" (2018): https://arxiv.org/abs/1711.05395
+    """  # noqa: E501
 
     def __init__(
         self,
@@ -135,16 +136,20 @@ class PrepareSlaterDeterminantJW(Gate):
         | tuple[np.ndarray | None, np.ndarray | None]
         | None = None,
         *,
+        tol: float = 1e-12,
+        max_givens: int | None = None,
+        max_layers: int | None = None,
         label: str | None = None,
         validate: bool = True,
         rtol: float = 1e-5,
         atol: float = 1e-8,
+        **optimize_kwargs,
     ) -> None:
         """Create new Slater determinant preparation gate.
 
         Args:
             norb: The number of spatial orbitals.
-            occupied_orbitals: The occupied orbitals in the electonic configuration.
+            occupied_orbitals: The occupied orbitals in the electronic configuration.
                 This is a pair of lists of integers, where the first list specifies the
                 spin alpha orbitals and the second list specifies the spin beta
                 orbitals.
@@ -155,11 +160,25 @@ class PrepareSlaterDeterminantJW(Gate):
                 If passing a pair, you can use ``None`` for one of the
                 values in the pair to indicate that no operation should be applied to
                 that spin sector.
+            tol: Tolerance for the Givens decomposition of the orbital rotation.
+                Matrix entries smaller than this value will be treated as equal to zero.
+            max_givens: The maximum number of Givens rotations to use. If specified, the
+                state preparation is compressed to use at most this many Givens
+                rotations, and the resulting gate only approximates the Slater
+                determinant. See :func:`~ffsim.linalg.givens_decomposition_slater` for
+                details.
+            max_layers: The maximum number of layers to use. If specified, the state
+                preparation is compressed to use at most this many layers, and the
+                resulting gate only approximates the Slater determinant. See
+                :func:`~ffsim.linalg.givens_decomposition_slater` for details.
             label: The label of the gate.
             validate: Whether to check that the input orbital rotation(s) is unitary
                 and raise an error if it isn't.
             rtol: Relative numerical tolerance for input validation.
             atol: Absolute numerical tolerance for input validation.
+            optimize_kwargs: Keyword arguments to pass to
+                :func:`scipy.optimize.minimize`, which performs the optimization when
+                the state preparation is compressed.
 
         Raises:
             ValueError: The input orbital rotation matrix is not unitary.
@@ -184,11 +203,15 @@ class PrepareSlaterDeterminantJW(Gate):
                 self.orbital_rotation_b = np.eye(self.norb)
             else:
                 self.orbital_rotation_b = orbital_rotation_b
+        self.tol = tol
+        self.max_givens = max_givens
+        self.max_layers = max_layers
+        self.optimize_kwargs = optimize_kwargs
         super().__init__("slater_jw", 2 * norb, [], label=label)
 
     def _define(self):
         """Gate decomposition."""
-        qubits = QuantumRegister(self.num_qubits)
+        qubits = QuantumRegister(self.num_qubits, name="q")
         circuit = QuantumCircuit(qubits, name=self.name)
         alpha_qubits = qubits[: self.norb]
         beta_qubits = qubits[self.norb :]
@@ -199,7 +222,12 @@ class PrepareSlaterDeterminantJW(Gate):
                 circuit.append(instruction)
         else:
             for instruction in _prepare_slater_determinant_jw(
-                alpha_qubits, self.orbital_rotation_a.T[list(occ_a)]
+                alpha_qubits,
+                self.orbital_rotation_a.T[list(occ_a)],
+                tol=self.tol,
+                max_givens=self.max_givens,
+                max_layers=self.max_layers,
+                **self.optimize_kwargs,
             ):
                 circuit.append(instruction)
 
@@ -208,7 +236,12 @@ class PrepareSlaterDeterminantJW(Gate):
                 circuit.append(instruction)
         else:
             for instruction in _prepare_slater_determinant_jw(
-                beta_qubits, self.orbital_rotation_b.T[list(occ_b)]
+                beta_qubits,
+                self.orbital_rotation_b.T[list(occ_b)],
+                tol=self.tol,
+                max_givens=self.max_givens,
+                max_layers=self.max_layers,
+                **self.optimize_kwargs,
             ):
                 circuit.append(instruction)
 
@@ -233,22 +266,40 @@ class PrepareSlaterDeterminantSpinlessJW(Gate):
         occupied_orbitals: Sequence[int],
         orbital_rotation: np.ndarray | None = None,
         *,
+        tol: float = 1e-12,
+        max_givens: int | None = None,
+        max_layers: int | None = None,
         label: str | None = None,
         validate: bool = True,
         rtol: float = 1e-5,
         atol: float = 1e-8,
+        **optimize_kwargs,
     ) -> None:
         """Create new Slater determinant preparation gate.
 
         Args:
             norb: The number of spatial orbitals.
-            occupied_orbitals: The occupied orbitals in the electonic configuration.
+            occupied_orbitals: The occupied orbitals in the electronic configuration.
             orbital_rotation: The optional orbital rotation.
+            tol: Tolerance for the Givens decomposition of the orbital rotation.
+                Matrix entries smaller than this value will be treated as equal to zero.
+            max_givens: The maximum number of Givens rotations to use. If specified, the
+                state preparation is compressed to use at most this many Givens
+                rotations, and the resulting gate only approximates the Slater
+                determinant. See :func:`~ffsim.linalg.givens_decomposition_slater` for
+                details.
+            max_layers: The maximum number of layers to use. If specified, the state
+                preparation is compressed to use at most this many layers, and the
+                resulting gate only approximates the Slater determinant. See
+                :func:`~ffsim.linalg.givens_decomposition_slater` for details.
             label: The label of the gate.
             validate: Whether to check that the input orbital rotation(s) is unitary
                 and raise an error if it isn't.
             rtol: Relative numerical tolerance for input validation.
             atol: Absolute numerical tolerance for input validation.
+            optimize_kwargs: Keyword arguments to pass to
+                :func:`scipy.optimize.minimize`, which performs the optimization when
+                the state preparation is compressed.
 
         Raises:
             ValueError: The input orbital rotation matrix is not unitary.
@@ -263,11 +314,15 @@ class PrepareSlaterDeterminantSpinlessJW(Gate):
             self.orbital_rotation = np.eye(norb)
         else:
             self.orbital_rotation = orbital_rotation
+        self.tol = tol
+        self.max_givens = max_givens
+        self.max_layers = max_layers
+        self.optimize_kwargs = optimize_kwargs
         super().__init__("slater_spinless_jw", norb, [], label=label)
 
     def _define(self):
         """Gate decomposition."""
-        qubits = QuantumRegister(self.num_qubits)
+        qubits = QuantumRegister(self.num_qubits, name="q")
         circuit = QuantumCircuit(qubits, name=self.name)
 
         if np.array_equal(self.orbital_rotation, np.eye(self.norb)):
@@ -277,7 +332,12 @@ class PrepareSlaterDeterminantSpinlessJW(Gate):
                 circuit.append(instruction)
         else:
             for instruction in _prepare_slater_determinant_jw(
-                qubits, self.orbital_rotation.T[list(self.occupied_orbitals)]
+                qubits,
+                self.orbital_rotation.T[list(self.occupied_orbitals)],
+                tol=self.tol,
+                max_givens=self.max_givens,
+                max_layers=self.max_layers,
+                **self.optimize_kwargs,
             ):
                 circuit.append(instruction)
 
@@ -296,7 +356,12 @@ def _prepare_configuration_jw(
 
 
 def _prepare_slater_determinant_jw(
-    qubits: Sequence[Qubit], orbital_coeffs: np.ndarray
+    qubits: Sequence[Qubit],
+    orbital_coeffs: np.ndarray,
+    tol: float,
+    max_givens: int | None = None,
+    max_layers: int | None = None,
+    **optimize_kwargs,
 ) -> Iterator[CircuitInstruction]:
     m, n = orbital_coeffs.shape
 
@@ -308,53 +373,18 @@ def _prepare_slater_determinant_jw(
         return
 
     # yield Givens rotations
-    givens_rotations = _givens_decomposition_slater(orbital_coeffs)
+    givens_rotations = linalg.givens_decomposition_slater(
+        orbital_coeffs.astype(complex, copy=False),
+        tol,
+        max_givens=max_givens,
+        max_layers=max_layers,
+        **optimize_kwargs,
+    )
     for c, s, i, j in givens_rotations:
-        yield CircuitInstruction(
-            XXPlusYYGate(2 * math.acos(c), cmath.phase(s) - 0.5 * math.pi),
-            (qubits[i], qubits[j]),
-        )
-
-
-def _givens_decomposition_slater(orbital_coeffs: np.ndarray) -> list[GivensRotation]:
-    m, n = orbital_coeffs.shape
-
-    current_matrix = orbital_coeffs.astype(complex, copy=True)
-
-    # zero out top right corner by rotating rows; this is a no-op
-    for j in reversed(range(n - m + 1, n)):
-        # Zero out entries in column j
-        for i in range(m - n + j):
-            # Zero out entry in row i if needed
-            if not cmath.isclose(current_matrix[i, j], 0):
-                c, s = zrotg(current_matrix[i + 1, j], current_matrix[i, j])
-                (
-                    current_matrix[i + 1],
-                    current_matrix[i],
-                ) = zrot(
-                    current_matrix[i + 1],
-                    current_matrix[i],
-                    c,
-                    s,
-                )
-
-    # decompose matrix into Givens rotations
-    rotations = []
-    for i in range(m):
-        # zero out the columns in row i
-        for j in range(n - m + i, i, -1):
-            if not cmath.isclose(current_matrix[i, j], 0):
-                # zero out element j of row i
-                c, s = zrotg(current_matrix[i, j - 1], current_matrix[i, j])
-                rotations.append(GivensRotation(c, s, j, j - 1))
-                (
-                    current_matrix[:, j - 1],
-                    current_matrix[:, j],
-                ) = zrot(
-                    current_matrix[:, j - 1],
-                    current_matrix[:, j],
-                    c,
-                    s,
-                )
-
-    return rotations[::-1]
+        r, phi = cmath.polar(s)
+        theta = math.atan2(r, c)
+        if theta:
+            yield CircuitInstruction(
+                XXPlusYYGate(2 * theta, phi - 0.5 * math.pi),
+                (qubits[i], qubits[j]),
+            )

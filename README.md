@@ -2,27 +2,43 @@
 
 <!-- start introduction -->
 
-ffsim is a software library for simulating fermionic quantum circuits that conserve particle number and the Z component of spin. This category includes many quantum circuits used for quantum chemistry simulations. By exploiting the symmetries and using specialized algorithms, ffsim can simulate these circuits much faster than a generic quantum circuit simulator.
+ffsim is a software library for simulating fermionic quantum circuits that conserve particle number and the *z* component of spin. This category includes many quantum circuits used for quantum chemistry simulations. By exploiting the symmetries and using specialized algorithms, ffsim can simulate these circuits much faster than a generic quantum circuit simulator.
 
 <!-- end introduction -->
 
 ## Documentation
 
-Documentation is located at the [project website](https://qiskit-community.github.io/ffsim/).
+Documentation is located at the [project website](https://qiskit.github.io/ffsim/). You might also be interested in the [paper about ffsim](https://doi.org/10.22331/q-2026-11-27-2287).
 
 ## Installation
 
 <!-- start installation -->
 
-We recommend installing ffsim using pip when possible:
+You can install ffsim using pip:
 
 ```bash
 pip install ffsim
 ```
 
-This method won't work natively on Windows, however. Refer to the [installation instructions](https://qiskit-community.github.io/ffsim/install.html) for information about using ffsim on Windows, as well as instructions for installing from source and running ffsim in a container.
+See the [installation instructions](https://qiskit.github.io/ffsim/install.html) for more details, including instructions for installing from source and running ffsim in a container.
 
 <!-- end installation -->
+
+## Get started
+
+<!-- start get-started -->
+
+Visit [*State vectors and gates*](https://qiskit.github.io/ffsim/explanations/state-vectors-and-gates.html) to start learning ffsim's core concepts, or jump straight into a [tutorial](https://qiskit.github.io/ffsim/tutorials/double-factorized-trotter.html). Check out the [guides](https://qiskit.github.io/ffsim/how-to-guides/index.html) for help with specific tasks, or visit the [API reference](https://qiskit.github.io/ffsim/api/index.html) for detailed documentation of all function and classes available in the library.
+
+<!-- end get-started -->
+
+## Multithreading
+
+<!-- start multithreading -->
+
+Some ffsim functions implemented in Rust use multithreading. The number of threads can be controlled using the environment variable `RAYON_NUM_THREADS`. For example, to disable multithreading, set this variable as `RAYON_NUM_THREADS=1`.
+
+<!-- end multithreading -->
 
 ## Code example
 
@@ -59,10 +75,6 @@ print(energy)  # prints -104.17181289596
 
 <!-- end code-example -->
 
-## Multithreading
-
-Some ffsim functions implemented in Rust use multithreading. The number of threads can be set using the environment variable `RAYON_NUM_THREADS`. For example, to disable multithreading, set this variable as `RAYON_NUM_THREADS=1`.
-
 ## Citing ffsim
 
 <!-- start citing -->
@@ -70,10 +82,18 @@ Some ffsim functions implemented in Rust use multithreading. The number of threa
 You can cite ffsim using the following BibTeX:
 
 ```bibtex
-@misc{ffsim,
-  author = {{The ffsim developers}},
-  title = {ffsim: Faster simulations of fermionic quantum circuits},
-  howpublished = {\url{https://github.com/qiskit-community/ffsim}},
+@article{sung2026ffsim,
+  doi = {10.22331/q-2026-11-27-2287},
+  url = {https://doi.org/10.22331/q-2026-11-27-2287},
+  title = {ffsim: faster simulation of fermionic quantum circuits},
+  author = {Sung, Kevin J. and Choi, Inho and Amico, Mirko and Andrews, Bartholomew and Ayantuna, Esra and Belagali, Hrishikesh and Kawashima, Yukio and LaRose, Ryan and Lin, Wan-Hsuan and Omanovic, David and Piccinelli, Samuele and Robledo Moreno, Javier and Saki, Abdullah Ash and Shee, James and Shin, Soyoung and Tasbolatov, Sabyrzhan and Tran, Minh C. and Ueda, Kento and Zhang, Haimeng and Motta, Mario},
+  journal = {{Quantum}},
+  issn = {2521-327X},
+  publisher = {{Verein zur F{\"{o}}rderung des Open Access Publizierens in den Quantenwissenschaften}},
+  volume = {10},
+  pages = {2287},
+  month = nov,
+  year = {2026}
 }
 ```
 
@@ -81,4 +101,4 @@ You can cite ffsim using the following BibTeX:
 
 ## Developer guide
 
-See the [developer guide](https://github.com/qiskit-community/ffsim/blob/main/CONTRIBUTING.md) for instructions on contributing code to ffsim.
+See the [developer guide](https://github.com/Qiskit/ffsim/blob/main/CONTRIBUTING.md) for instructions on contributing code to ffsim.

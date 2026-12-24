@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -48,8 +50,7 @@ def minimize_linear_method(
     """Minimize the energy of a variational ansatz using the linear method.
 
     References:
-
-    - `Implementation of the Linear Method for the optimization of Jastrow-Feenberg and Backflow Correlations`_
+        - `Motta et al., "Implementation of the Linear Method for the optimization of Jastrow-Feenberg and Backflow Correlations" (2014)`_
 
     Args:
         params_to_vec: Function representing the wavefunction ansatz. It takes as input
@@ -72,15 +73,15 @@ def minimize_linear_method(
         variation: Hyperparameter controlling the size of parameter variations
             used in the linear expansion of the wavefunction. Its value must be
             strictly between 0 and 1. A larger value results in larger variations.
-        optimize_regularization: Whether to optimize the `regularization` hyperparameter
+        optimize_regularization: Whether to optimize the ``regularization`` hyperparameter
             in each iteration. Optimizing hyperparameters incurs more function and
             energy evaluations in each iteration, but may improve convergence.
-            The optimization is performed using `scipy.optimize.minimize`_.
-        optimize_variation: Whether to optimize the `variation` hyperparameter
+            The optimization is performed using :func:`scipy.optimize.minimize`.
+        optimize_variation: Whether to optimize the ``variation`` hyperparameter
             in each iteration. Optimizing hyperparameters incurs more function and
             energy evaluations in each iteration, but may improve convergence.
-            The optimization is performed using `scipy.optimize.minimize`_.
-        optimize_kwargs: Arguments to use when calling `scipy.optimize.minimize`_ to
+            The optimization is performed using :func:`scipy.optimize.minimize`.
+        optimize_kwargs: Arguments to use when calling :func:`scipy.optimize.minimize` to
             optimize hyperparameters. The call is constructed as
 
             .. code::
@@ -97,16 +98,16 @@ def minimize_linear_method(
 
                 callback(intermediate_result: OptimizeResult)
 
-            where ``intermediate_result`` is a `scipy.optimize.OptimizeResult`_
+            where ``intermediate_result`` is a :class:`scipy.optimize.OptimizeResult`
             with attributes ``x``  and ``fun``, the present values of the parameter
             vector and objective function. For all iterations except for the last,
             it also contains the ``jac`` attribute holding the present value of the
             gradient, as well as ``regularization`` and ``variation`` attributes
-            holding the present values of the `regularization` and `variation`
+            holding the present values of the ``regularization`` and ``variation``
             hyperparameters.
 
     Returns:
-        The optimization result represented as a `scipy.optimize.OptimizeResult`_
+        The optimization result represented as a :class:`scipy.optimize.OptimizeResult`
         object. Note the following definitions of selected attributes:
 
         - ``x``: The final parameters of the optimization.
@@ -117,9 +118,7 @@ def minimize_linear_method(
         - ``nlinop``: The number of times the ``hamiltonian`` linear operator was
           applied to a vector.
 
-    .. _Implementation of the Linear Method for the optimization of Jastrow-Feenberg and Backflow Correlations: https://arxiv.org/abs/1412.0490
-    .. _scipy.optimize.OptimizeResult: https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.OptimizeResult.html#scipy.optimize.OptimizeResult
-    .. _scipy.optimize.minimize: https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.minimize.html
+    .. _Motta et al., "Implementation of the Linear Method for the optimization of Jastrow-Feenberg and Backflow Correlations" (2014): https://arxiv.org/abs/1412.0490
     """  # noqa: E501
     if regularization < 0:
         raise ValueError(f"regularization must be nonnegative. Got {regularization}.")

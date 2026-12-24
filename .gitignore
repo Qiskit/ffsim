@@ -70,7 +70,6 @@ instance/
 
 # Sphinx documentation
 docs/_build/
-docs/api/generated/
 
 # PyBuilder
 target/
@@ -135,8 +134,14 @@ dmypy.json
 # VS Code
 .vscode/
 
+# macOS
+.DS_Store
+
 # cibuildwheel
 wheelhouse/
 
 # direnv
 .envrc
+
+# generated API docs
+docs/api/

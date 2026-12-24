@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -10,9 +12,9 @@
 
 """ffsim is a software library for fast simulation of fermionic quantum circuits."""
 
-from ffsim import contract, linalg, optimize, qiskit, random, testing
-from ffsim.cistring import init_cache
-from ffsim.dimensions import dim, dims
+from typing import TYPE_CHECKING
+
+from ffsim import contract, linalg, optimize, random, testing
 from ffsim.gates import (
     apply_diag_coulomb_evolution,
     apply_fsim_gate,
@@ -33,13 +35,16 @@ from ffsim.hamiltonians import (
     DoubleFactorizedHamiltonian,
     MolecularHamiltonian,
     MolecularHamiltonianSpinless,
+    MolecularHamiltonianUnrestricted,
     SingleFactorizedHamiltonian,
 )
+from ffsim.init_cache import init_cache
 from ffsim.molecular_data import MolecularData
 from ffsim.operators import (
     FermionAction,
     FermionOperator,
     ccsd_generator_restricted,
+    ccsd_generator_unrestricted,
     cre,
     cre_a,
     cre_b,
@@ -47,11 +52,20 @@ from ffsim.operators import (
     des_a,
     des_b,
     doubles_excitations_restricted,
+    doubles_excitations_unrestricted,
     fermi_hubbard_1d,
     fermi_hubbard_2d,
     number_operator,
+    s_minus_operator,
+    s_plus_operator,
+    s_squared_operator,
+    s_x_operator,
+    s_y_operator,
+    s_z_operator,
     singles_excitations_restricted,
+    singles_excitations_unrestricted,
     uccsd_generator_restricted,
+    uccsd_generator_unrestricted,
 )
 from ffsim.protocols import (
     SupportsApplyUnitary,
@@ -67,19 +81,26 @@ from ffsim.protocols import (
     linear_operator,
     trace,
 )
-from ffsim.spin import Spin
+from ffsim.serialization import (
+    from_json,
+    from_json_dict,
+    to_json,
+    to_json_dict,
+)
 from ffsim.states import (
     BitstringType,
     ProductStateSum,
-    ReducedDensityMatrix,
+    ReducedDensityMatrices,
+    Spin,
     StateVector,
     addresses_to_strings,
+    dim,
+    dims,
     expectation_one_body_power,
     expectation_one_body_product,
     hartree_fock_state,
     rdms,
     sample_slater,
-    sample_slater_determinant,
     sample_state_vector,
     slater_determinant,
     slater_determinant_amplitudes,
@@ -89,6 +110,7 @@ from ffsim.states import (
     spinful_to_spinless_rdm2,
     spinful_to_spinless_vec,
     strings_to_addresses,
+    transition_rdms,
 )
 from ffsim.trotter import (
     simulate_qdrift_double_factorized,
@@ -101,6 +123,10 @@ from ffsim.variational import (
     NumNumAnsatzOpSpinBalanced,
     UCCSDOpRestricted,
     UCCSDOpRestrictedReal,
+    UCCSDOpSpinless,
+    UCCSDOpSpinlessReal,
+    UCCSDOpUnrestricted,
+    UCCSDOpUnrestrictedReal,
     UCJAnglesOpSpinBalanced,
     UCJOpSpinBalanced,
     UCJOpSpinless,
@@ -108,6 +134,12 @@ from ffsim.variational import (
     multireference_state,
     multireference_state_prod,
     optimize_orbitals,
+    ucj_energy_and_grad_func_spin_balanced,
+    ucj_energy_and_grad_func_spin_unbalanced,
+    ucj_energy_and_grad_func_spinless,
+    ucj_energy_spin_balanced,
+    ucj_energy_spin_unbalanced,
+    ucj_energy_spinless,
 )
 
 __all__ = [
@@ -121,9 +153,10 @@ __all__ = [
     "MolecularData",
     "MolecularHamiltonian",
     "MolecularHamiltonianSpinless",
+    "MolecularHamiltonianUnrestricted",
     "NumNumAnsatzOpSpinBalanced",
     "ProductStateSum",
-    "ReducedDensityMatrix",
+    "ReducedDensityMatrices",
     "SingleFactorizedHamiltonian",
     "Spin",
     "StateVector",
@@ -135,6 +168,10 @@ __all__ = [
     "SupportsTrace",
     "UCCSDOpRestricted",
     "UCCSDOpRestrictedReal",
+    "UCCSDOpSpinless",
+    "UCCSDOpSpinlessReal",
+    "UCCSDOpUnrestricted",
+    "UCCSDOpUnrestrictedReal",
     "UCJAnglesOpSpinBalanced",
     "UCJOpSpinBalanced",
     "UCJOpSpinUnbalanced",
@@ -156,6 +193,7 @@ __all__ = [
     "apply_unitary",
     "approx_eq",
     "ccsd_generator_restricted",
+    "ccsd_generator_unrestricted",
     "contract",
     "cre",
     "cre_a",
@@ -167,11 +205,14 @@ __all__ = [
     "dim",
     "dims",
     "doubles_excitations_restricted",
+    "doubles_excitations_unrestricted",
     "expectation_one_body_power",
     "expectation_one_body_product",
     "fermi_hubbard_1d",
     "fermi_hubbard_2d",
     "fermion_operator",
+    "from_json",
+    "from_json_dict",
     "hartree_fock_state",
     "init_cache",
     "linalg",
@@ -184,13 +225,19 @@ __all__ = [
     "qiskit",
     "random",
     "rdms",
+    "s_minus_operator",
+    "s_plus_operator",
+    "s_squared_operator",
+    "s_x_operator",
+    "s_y_operator",
+    "s_z_operator",
     "sample_slater",
-    "sample_slater_determinant",
     "sample_state_vector",
     "simulate_qdrift_double_factorized",
     "simulate_trotter_diag_coulomb_split_op",
     "simulate_trotter_double_factorized",
     "singles_excitations_restricted",
+    "singles_excitations_unrestricted",
     "slater_determinant",
     "slater_determinant_amplitudes",
     "slater_determinant_rdms",
@@ -200,6 +247,42 @@ __all__ = [
     "spinful_to_spinless_vec",
     "strings_to_addresses",
     "testing",
+    "to_json",
+    "to_json_dict",
     "trace",
+    "transition_rdms",
     "uccsd_generator_restricted",
+    "uccsd_generator_unrestricted",
+    "ucj_energy_and_grad_func_spin_balanced",
+    "ucj_energy_and_grad_func_spin_unbalanced",
+    "ucj_energy_and_grad_func_spinless",
+    "ucj_energy_spin_balanced",
+    "ucj_energy_spin_unbalanced",
+    "ucj_energy_spinless",
 ]
+
+if TYPE_CHECKING:
+    from ffsim import qiskit
+
+
+def __getattr__(name: str):
+    # ffsim.qiskit is imported lazily because Qiskit is an optional dependency
+    if name == "qiskit":
+        import importlib
+
+        return importlib.import_module("ffsim.qiskit")
+    # ReducedDensityMatrix is a deprecated alias of ReducedDensityMatrices
+    if name == "ReducedDensityMatrix":
+        import warnings
+
+        warnings.warn(
+            "ReducedDensityMatrix is deprecated. Use ReducedDensityMatrices instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return ReducedDensityMatrices
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))

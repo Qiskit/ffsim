@@ -1,19 +1,18 @@
 [build-system]
-requires = ["maturin>=1.0,<2.0"]
+requires = ["maturin>=1.9.0,<2.0"]
 build-backend = "maturin"
 
 [project]
 name = "ffsim"
-requires-python = ">=3.10"
-version = "0.0.66.dev"
-description = "Faster simulations of fermionic quantum circuits."
+requires-python = ">=3.11"
+version = "0.0.88.dev"
+description = "Faster simulation of fermionic quantum circuits."
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 classifiers = [
-    "License :: OSI Approved :: Apache Software License",
     "Programming Language :: Python",
     "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -25,34 +24,42 @@ classifiers = [
 ]
 dependencies = [
     "jax",
-    # restrict Numpy version due to https://github.com/pyscf/pyscf/issues/3079
-    # TODO remove this when it's fixed
-    "numpy <= 2.3",
+    "numpy",
     "opt_einsum",
-    "orjson",
-    "pyscf >= 2.9",
-    "qiskit >= 2.0",
+    # PySCF 2.15.1 has no macOS arm64 wheel and its sdist fails to build
+    # (https://github.com/pyscf/pyscf/issues/3656)
+    "pyscf>=2.15,!=2.15.1",
     "scipy",
-    "typing-extensions",
 ]
 
-[project.urls]
-Homepage = "https://github.com/qiskit-community/ffsim"
-Documentation = "https://qiskit-community.github.io/ffsim/"
-
 [project.optional-dependencies]
+cuda12 = ["jax[cuda12]"]
+cuda13 = ["jax[cuda13]"]
+qiskit = ["qiskit>=2.0,<3"]
+
+[project.urls]
+Homepage = "https://github.com/Qiskit/ffsim"
+Documentation = "https://qiskit.github.io/ffsim/"
+
+[dependency-groups]
 dev = [
     "coverage",
     "maturin",
     "mypy",
-    "myst-parser",
-    "nbmake",
-    "nbsphinx",
     "pre-commit",
     "pytest",
+    "qiskit>=2.0,<3",
+    "ruff",
+    "typos",
+]
+docs = [
+    "ipykernel",
+    "myst-parser",
+    "nbclient",
+    "nbmake",
+    "nbsphinx",
     "qiskit[visualization]",
     "qiskit-sphinx-theme",
-    "ruff == 0.14.13",
     "sphinx",
     "sphinx-autodoc-typehints",
 ]
@@ -61,6 +68,19 @@ dev = [
 features = ["pyo3/extension-module"]
 python-source = "python"
 module-name = "ffsim._lib"
+
+[tool.cibuildwheel]
+build = "cp311-macosx* cp311-manylinux_x86_64 cp311-manylinux_aarch64 cp311-win_amd64"
+test-requires = "pytest"
+test-extras = ["qiskit"]
+test-command = "pytest {project}/tests"
+
+[tool.cibuildwheel.linux]
+before-all = "dnf install -y openssl-devel"
+
+[[tool.cibuildwheel.overrides]]
+select = "*-manylinux_x86_64 *-win_amd64"
+environment = { RUSTFLAGS = "-C target-cpu=x86-64" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -84,12 +104,139 @@ include = [
 ]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "N", "NPY", "NPY201"]
+select = ["E", "F", "I", "N", "NPY", "NPY201", "RUF"]
 
-[tool.cibuildwheel]
-build = "cp310-macosx* cp310-manylinux_x86_64 cp310-manylinux_aarch64"
-test-requires = "pytest"
-test-command = "pytest {project}/tests"
+[tool.typos.default]
+# Jupyter notebook cell IDs
+extend-ignore-re = ["[0-9a-f]{8,}"]
 
-[tool.cibuildwheel.linux]
-before-all = "dnf install -y cargo openblas-devel openssl-devel rust"
+[tool.typos.default.extend-words]
+datas = "datas"
+goe = "goe"  # Gaussian orthogonal ensemble
+ket = "ket"
+
+[tool.tox]
+requires = ["tox>=4.50"]
+env_list = [
+    "test-3.11",
+    "test-3.12",
+    "test-3.13",
+    "test-3.14",
+    "test-no-extras",
+    "coverage",
+    "type",
+    "lint",
+    "format",
+    "spell",
+    "docs",
+]
+
+[tool.tox.env_run_base]
+extras = ["qiskit"]
+pass_env = [
+    "OMP_NUM_THREADS",
+    "RAYON_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "VECLIB_MAXIMUM_THREADS",
+]
+
+[tool.tox.env_base.test]
+description = "run tests"
+factors = [["3.11", "3.12", "3.13", "3.14"]]
+deps = ["pytest"]
+commands = [["pytest"]]
+
+[tool.tox.env.test-no-extras]
+description = "run tests without optional dependencies"
+extras = []
+deps = ["pytest"]
+commands = [["pytest"]]
+
+[tool.tox.env.coverage]
+description = "check test coverage"
+deps = ["coverage", "pytest"]
+commands = [
+    [
+        "coverage",
+        "run",
+        "--source",
+        "ffsim",
+        "-m",
+        "pytest",
+    ],
+    [
+        "coverage",
+        "report",
+        "--fail-under=80",
+    ],
+]
+
+[tool.tox.env.format]
+description = "check formatting"
+skip_install = true
+deps = ["ruff"]
+allowlist_externals = ["cargo"]
+commands = [
+    [
+        "ruff",
+        "format",
+        "--check",
+    ],
+    [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check",
+    ],
+]
+
+[tool.tox.env.lint]
+description = "check for lint"
+skip_install = true
+deps = ["ruff"]
+allowlist_externals = ["cargo"]
+commands = [
+    [
+        "ruff",
+        "check",
+    ],
+    [
+        "cargo",
+        "clippy",
+        "--all",
+        "--",
+        "-D",
+        "warnings",
+    ],
+]
+
+[tool.tox.env.spell]
+description = "check spelling"
+skip_install = true
+deps = ["typos"]
+commands = [["typos"]]
+
+[tool.tox.env.type]
+description = "run type check"
+deps = ["mypy"]
+commands = [["mypy"]]
+
+[tool.tox.env.docs]
+description = "build docs"
+dependency_groups = ["docs"]
+commands = [
+    [
+        "python",
+        "docs/generate_api_docs.py",
+    ],
+    [
+        "sphinx-build",
+        "-b",
+        "html",
+        "-W",
+        "docs/",
+        "docs/_build/html",
+    ],
+]

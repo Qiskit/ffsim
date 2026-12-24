@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2024.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -12,31 +14,28 @@
 
 from __future__ import annotations
 
-import itertools
-
 import numpy as np
 import pytest
 from qiskit.quantum_info import Statevector
 
 import ffsim
 
+RNG = np.random.default_rng(246583475261572787649809156599847353682)
 
-@pytest.mark.parametrize("norb, nelec", ffsim.testing.generate_norb_nelec(range(5)))
+
+@pytest.mark.parametrize(
+    "norb, nelec", ffsim.testing.generate_norb_nelec(exhaustive=False)
+)
 def test_random_num_num_ansatz(norb: int, nelec: tuple[int, int]):
     """Test random number-number interaction ansatz gives correct output state."""
-    rng = np.random.default_rng()
     dim = ffsim.dim(norb, nelec)
     for _ in range(3):
-        pairs_aa = list(itertools.combinations_with_replacement(range(norb), 2))
-        pairs_ab = list(itertools.combinations_with_replacement(range(norb), 2))
-        thetas_aa = rng.uniform(-np.pi, np.pi, size=len(pairs_aa))
-        thetas_ab = rng.uniform(-np.pi, np.pi, size=len(pairs_ab))
-        num_num_ansatz_op = ffsim.NumNumAnsatzOpSpinBalanced(
-            norb, interaction_pairs=(pairs_aa, pairs_ab), thetas=(thetas_aa, thetas_ab)
+        num_num_ansatz_op = ffsim.random.random_num_num_ansatz_op_spin_balanced(
+            norb, seed=RNG
         )
         gate = ffsim.qiskit.NumNumAnsatzOpSpinBalancedJW(num_num_ansatz_op)
 
-        small_vec = ffsim.random.random_state_vector(dim, seed=rng)
+        small_vec = ffsim.random.random_state_vector(dim, seed=RNG)
         big_vec = ffsim.qiskit.ffsim_vec_to_qiskit_vec(
             small_vec, norb=norb, nelec=nelec
         )
@@ -51,3 +50,19 @@ def test_random_num_num_ansatz(norb: int, nelec: tuple[int, int]):
         )
 
         np.testing.assert_allclose(result, expected)
+
+
+def test_equality():
+    """Test equality comparison."""
+    norb = 5
+    num_num_ansatz_op = ffsim.random.random_num_num_ansatz_op_spin_balanced(
+        norb, seed=RNG
+    )
+    other_num_num_ansatz_op = ffsim.random.random_num_num_ansatz_op_spin_balanced(
+        norb, seed=RNG
+    )
+
+    gate = ffsim.qiskit.NumNumAnsatzOpSpinBalancedJW(num_num_ansatz_op)
+    assert gate == ffsim.qiskit.NumNumAnsatzOpSpinBalancedJW(num_num_ansatz_op)
+    assert gate != ffsim.qiskit.NumNumAnsatzOpSpinBalancedJW(other_num_num_ansatz_op)
+    assert gate != "gate"

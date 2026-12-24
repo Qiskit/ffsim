@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -21,9 +23,9 @@ extensions = [
     "sphinx.ext.napoleon",
     "sphinx.ext.autodoc",
     "sphinx.ext.autosummary",
+    "sphinx.ext.intersphinx",
     "sphinx.ext.mathjax",
     "sphinx.ext.viewcode",
-    "sphinx.ext.extlinks",
     "sphinx_autodoc_typehints",
     "myst_parser",
     "nbsphinx",
@@ -36,10 +38,28 @@ exclude_patterns = ["_build", "**.ipynb_checkpoints"]
 html_theme = "qiskit-ecosystem"
 html_title = f"{project} {release}"
 html_theme_options = {
-    "source_repository": "https://github.com/qiskit-community/ffsim/",
+    "source_repository": "https://github.com/Qiskit/ffsim/",
     "source_branch": "main",
     "source_directory": "docs/",
     "sidebar_qiskit_ecosystem_member": True,
+    "light_logo": "logo.svg",
+    "dark_logo": "logo-dark.svg",
+}
+
+# HTML static files
+html_static_path = ["_static"]
+html_favicon = "_static/logo.svg"
+
+# autosummary options
+autosummary_generate = True
+templates_path = ["_templates"]
+
+# intersphinx options
+intersphinx_mapping = {
+    "python": ("https://docs.python.org/3", None),
+    "numpy": ("https://numpy.org/doc/stable", None),
+    "scipy": ("https://docs.scipy.org/doc/scipy", None),
+    "qiskit": ("https://quantum.cloud.ibm.com/docs/api/qiskit", None),
 }
 
 # nbsphinx options (for tutorials)

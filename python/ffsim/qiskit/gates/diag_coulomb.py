@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2024.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -12,7 +14,6 @@
 
 from __future__ import annotations
 
-import itertools
 from collections.abc import Iterator, Sequence
 
 import numpy as np
@@ -26,6 +27,20 @@ from qiskit.circuit import (
 from qiskit.circuit.library import CPhaseGate, PhaseGate, RZZGate
 
 
+def _iter_pairs(n: int) -> Iterator[tuple[int, int]]:
+    """Iterate over unordered pairs (i, j) such that i, j < n.
+
+    Yields the same pairs as itertools.combinations(range(n), 2) but in a different
+    order to minimize the number of layers of disjoint pairs.
+    """
+    for distance in range(1, n):
+        # Iterate over pairs (i, j) where |i - j| = distance
+        for offset in range(distance + 1):
+            # Iterate over pairs (i, j) where i % (distance + 1) == offset
+            for i in range(offset, n - distance, distance + 1):
+                yield i, i + distance
+
+
 class DiagCoulombEvolutionJW(Gate):
     r"""Diagonal Coulomb evolution under the Jordan-Wigner transformation.
 
@@ -33,14 +48,14 @@ class DiagCoulombEvolutionJW(Gate):
 
     .. math::
 
-        \exp\left(-i t \sum_{\sigma, \tau, i, j}
-        Z^{(\sigma \tau)}_{ij} n_{\sigma, i} n_{\tau, j} / 2\right)
+        \exp\left(-i t \sum_{\substack{ij \\ \sigma \tau}}
+        Z^{(\sigma \tau)}_{ij} n_{i\sigma} n_{j\tau} / 2\right)
 
-    where :math:`n_{\sigma, i}` denotes the number operator on orbital :math:`i`
+    where :math:`n_{i\sigma}` denotes the number operator on orbital :math:`i`
     with spin :math:`\sigma`, :math:`Z^{(\sigma \tau)}` is a real-valued matrix.
 
-    This gate assumes that qubits are ordered such that the first `norb` qubits
-    correspond to the alpha orbitals and the last `norb` qubits correspond to the
+    This gate assumes that qubits are ordered such that the first ``norb`` qubits
+    correspond to the alpha orbitals and the last ``norb`` qubits correspond to the
     beta orbitals.
     """
 
@@ -78,7 +93,7 @@ class DiagCoulombEvolutionJW(Gate):
 
     def _define(self):
         """Gate decomposition."""
-        qubits = QuantumRegister(self.num_qubits)
+        qubits = QuantumRegister(self.num_qubits, name="q")
         generate_instructions = (
             _diag_coulomb_evo_z_rep_jw
             if self.z_representation
@@ -135,7 +150,7 @@ class DiagCoulombEvolutionSpinlessJW(Gate):
 
     def _define(self):
         """Gate decomposition."""
-        qubits = QuantumRegister(self.num_qubits)
+        qubits = QuantumRegister(self.num_qubits, name="q")
         self.definition = QuantumCircuit.from_instructions(
             _diag_coulomb_evo_num_rep_spinless_jw(
                 qubits, mat=self.mat, time=self.time, norb=self.norb
@@ -155,7 +170,7 @@ def _diag_coulomb_evo_num_rep_spinless_jw(
     for i in range(norb):
         if mat[i, i]:
             yield CircuitInstruction(PhaseGate(-0.5 * mat[i, i] * time), (qubits[i],))
-    for i, j in itertools.combinations(range(norb), 2):
+    for i, j in _iter_pairs(norb):
         if mat[i, j]:
             yield CircuitInstruction(
                 CPhaseGate(-mat[i, j] * time), (qubits[i], qubits[j])
@@ -186,7 +201,7 @@ def _diag_coulomb_evo_num_rep_jw(
                         PhaseGate(-0.5 * this_mat[i, i] * time),
                         (qubits[i + sigma * norb],),
                     )
-            for i, j in itertools.combinations(range(norb), 2):
+            for i, j in _iter_pairs(norb):
                 if this_mat[i, j]:
                     yield CircuitInstruction(
                         CPhaseGate(-this_mat[i, j] * time),
@@ -201,7 +216,7 @@ def _diag_coulomb_evo_num_rep_jw(
                     CPhaseGate(-mat_ab[i, i] * time),
                     (qubits[i], qubits[i + norb]),
                 )
-        for i, j in itertools.combinations(range(norb), 2):
+        for i, j in _iter_pairs(norb):
             if mat_ab[i, j]:
                 yield CircuitInstruction(
                     CPhaseGate(-mat_ab[i, j] * time),
@@ -228,7 +243,7 @@ def _diag_coulomb_evo_z_rep_jw(
         mat_aa, mat_ab, mat_bb = mat, mat, mat
     else:
         mat_aa, mat_ab, mat_bb = mat
-    for i, j in itertools.combinations(range(2 * norb), 2):
+    for i, j in _iter_pairs(2 * norb):
         if (i < norb) and (j < norb):
             this_mat = mat_aa
         elif (i >= norb) and (j >= norb):

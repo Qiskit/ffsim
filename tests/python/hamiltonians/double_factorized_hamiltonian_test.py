@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -13,13 +15,66 @@
 from __future__ import annotations
 
 import itertools
+from unittest.mock import Mock, patch
 
 import numpy as np
 import pytest
+import scipy.optimize
 
 import ffsim
 
 RNG = np.random.default_rng(73020557092643299885827653110468818597)
+
+
+@pytest.mark.parametrize("optimize", [False, True])
+@pytest.mark.parametrize("method", [None, "SLSQP"])
+def test_from_molecular_hamiltonian_optimize_kwargs(optimize: bool, method: str | None):
+    hamiltonian = ffsim.random.random_molecular_hamiltonian(2, seed=128, dtype=float)
+    callback = Mock()
+    bounds = scipy.optimize.Bounds(-2, 2)
+    constraint = scipy.optimize.NonlinearConstraint(lambda x: np.sum(x**2), 0, 100)
+    options = dict(maxiter=2)
+    kwargs: dict = dict(
+        callback=callback, bounds=bounds, constraints=constraint, options=options
+    )
+    if method is not None:
+        kwargs["method"] = method
+
+    # Observe every SciPy invocation without solving each intermediate optimization.
+    with patch(
+        "scipy.optimize.minimize",
+        side_effect=lambda fun, x0, **kwargs: scipy.optimize.OptimizeResult(x=x0),
+    ) as minimize:
+        ffsim.DoubleFactorizedHamiltonian.from_molecular_hamiltonian(
+            hamiltonian, max_vecs=1, optimize=optimize, **kwargs
+        )
+
+    assert minimize.call_count == (1 if optimize else 0)
+    for call in minimize.call_args_list:
+        assert call.kwargs["method"] == (method or "L-BFGS-B")
+        assert call.kwargs["callback"] is callback
+        assert call.kwargs["bounds"] is bounds
+        assert call.kwargs["constraints"] is constraint
+        assert call.kwargs["options"] is options
+    assert options == {"maxiter": 2}
+    assert ("method" in kwargs) == (method is not None)
+
+
+def test_from_molecular_hamiltonian_optimize_no_terms():
+    """Test optimize with a two-body tensor that has no terms."""
+    norb = 3
+    hamiltonian = ffsim.MolecularHamiltonian(
+        one_body_tensor=ffsim.random.random_hermitian(norb, seed=RNG).real,
+        two_body_tensor=np.zeros((norb, norb, norb, norb)),
+    )
+    df_hamiltonian = ffsim.DoubleFactorizedHamiltonian.from_molecular_hamiltonian(
+        hamiltonian, optimize=True
+    )
+    assert df_hamiltonian.diag_coulomb_mats.shape == (0, norb, norb)
+    assert df_hamiltonian.orbital_rotations.shape == (0, norb, norb)
+    np.testing.assert_allclose(
+        df_hamiltonian.one_body_tensor, hamiltonian.one_body_tensor
+    )
 
 
 @pytest.mark.parametrize("z_representation", [False, True])

@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -19,10 +21,13 @@ from typing import cast
 import numpy as np
 
 from ffsim import protocols
+from ffsim._dtype import as_complex_state_vector
 from ffsim.gates import apply_hop_gate, apply_orbital_rotation
 from ffsim.linalg.util import unitary_from_parameters, unitary_to_parameters
+from ffsim.serialization import _register_serializable
 
 
+@_register_serializable(name="ffsim.HopGateAnsatzOperator")
 @dataclass(frozen=True)
 class HopGateAnsatzOperator(
     protocols.SupportsApplyUnitary, protocols.SupportsApproximateEquality
@@ -32,31 +37,31 @@ class HopGateAnsatzOperator(
     The hop gate ansatz consists of a sequence of `hop gates`_.
 
     Note that this ansatz does not implement any interactions between spin alpha and
-    spin beta orbitals. It was designed to be used with `entanglement forging`_.
+    spin beta orbitals. It was designed to be used with entanglement forging (see
+    the references).
 
-    Attributes:
-        norb (int): The number of spatial orbitals.
-        interaction_pairs (list[tuple[int, int]]): The orbital pairs to apply the hop
-            gates to.
-        thetas (np.ndarray): The rotation angles for the hop gates.
-        final_orbital_rotation (np.ndarray): An optional final orbital rotation to
-            append to the ansatz, used to optimize the orbital basis.
+    References:
+        - `Eddins et al., "Doubling the Size of Quantum Simulators by Entanglement Forging" (2022)`_
 
     .. _hop gates: ffsim.html#ffsim.apply_hop_gate
-    .. _entanglement forging: https://journals.aps.org/prxquantum/abstract/10.1103/PRXQuantum.3.010309
-    """
+    .. _Eddins et al., "Doubling the Size of Quantum Simulators by Entanglement Forging" (2022): https://journals.aps.org/prxquantum/abstract/10.1103/PRXQuantum.3.010309
+    """  # noqa: E501
 
     norb: int
+    """The number of spatial orbitals."""
     interaction_pairs: list[tuple[int, int]]
+    """The orbital pairs to apply the hop gates to."""
     thetas: np.ndarray
+    """The rotation angles for the hop gates."""
     final_orbital_rotation: np.ndarray | None = None
+    """An optional final orbital rotation to append to the ansatz, used to optimize
+    the orbital basis."""
 
     def _apply_unitary_(
         self, vec: np.ndarray, norb: int, nelec: int | tuple[int, int], copy: bool
     ) -> np.ndarray:
         """Apply the operator to a vector."""
-        if copy:
-            vec = vec.copy()
+        vec = as_complex_state_vector(vec, copy=copy)
         for target_orbs, theta in zip(
             itertools.cycle(self.interaction_pairs), self.thetas
         ):

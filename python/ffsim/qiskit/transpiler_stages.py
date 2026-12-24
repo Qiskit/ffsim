@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2024.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -25,16 +27,17 @@ def pre_init_passes() -> Iterator[BasePass]:
 
     The following transpiler passes are yielded:
 
-    - `Decompose`_ pass that decomposes :class:`PrepareHartreeFockJW` and
-      :class:`UCJOperatorJW` gates to expose the underlying
-      :class:`PrepareSlaterDeterminantJW` and :class:`OrbitalRotationJW` gates.
+    - :class:`~qiskit.transpiler.passes.Decompose` pass that decomposes
+      :class:`PrepareHartreeFockJW` and :class:`UCJOperatorJW` gates to expose
+      the underlying :class:`PrepareSlaterDeterminantJW` and
+      :class:`OrbitalRotationJW` gates.
     - :class:`MergeOrbitalRotations` pass to merge the Slater determinant preparation
       and orbital rotation gates.
-
-    .. _Decompose: https://docs.quantum.ibm.com/api/qiskit/qiskit.transpiler.passes.Decompose#decompose
     """
     yield Decompose(
         [
+            "dc_trotter_split_op_jw",
+            "df_trotter_jw",
             "hartree_fock_jw",
             "hartree_fock_spinless_jw",
             "ucj_jw",

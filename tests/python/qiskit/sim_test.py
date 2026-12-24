@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2025.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -17,6 +19,7 @@ import random
 
 import numpy as np
 import pytest
+import scipy.linalg
 from qiskit.circuit import QuantumCircuit, QuantumRegister
 from qiskit.circuit.library import (
     CCZGate,
@@ -50,6 +53,100 @@ from qiskit.circuit.library import (
 from qiskit.quantum_info import Statevector
 
 import ffsim
+from ffsim import protocols
+
+RNG = np.random.default_rng(26315741277058578238401729559131932765)
+
+
+@pytest.mark.parametrize("dtype, atol", [(np.complex128, 1e-12), (np.complex64, 1e-5)])
+def test_final_state_vector_dtype(dtype, atol, monkeypatch: pytest.MonkeyPatch):
+    """final_state_vector simulates the circuit in the requested precision."""
+    norb, nelec = 5, (3, 2)
+    ucj_op = ffsim.random.random_ucj_op_spin_balanced(
+        norb, n_reps=2, with_final_orbital_rotation=True, seed=RNG
+    )
+    qubits = QuantumRegister(2 * norb)
+    circuit = QuantumCircuit(qubits)
+    circuit.append(ffsim.qiskit.PrepareHartreeFockJW(norb, nelec), qubits)
+    circuit.append(ffsim.qiskit.UCJOpSpinBalancedJW(ucj_op), qubits)
+    expected = ffsim.apply_unitary(
+        ffsim.hartree_fock_state(norb, nelec), ucj_op, norb, nelec
+    )
+    input_dtypes = []
+    original_apply_unitary = protocols.apply_unitary
+
+    def check_evolution_dtype(vec, obj, norb, nelec, copy=True):
+        input_dtypes.append(vec.dtype)
+        assert vec.dtype == dtype
+        result = original_apply_unitary(vec, obj, norb, nelec, copy=copy)
+        assert result.dtype == dtype
+        return result
+
+    monkeypatch.setattr(protocols, "apply_unitary", check_evolution_dtype)
+    result = ffsim.qiskit.final_state_vector(circuit, dtype=dtype)
+    assert input_dtypes
+    assert result.vec.dtype == dtype
+    np.testing.assert_allclose(result.vec, expected, rtol=0, atol=atol)
+
+
+@pytest.mark.parametrize(
+    "prep", ["slater_spinful", "slater_spinless", "x_spinful", "x_spinless"]
+)
+def test_final_state_vector_dtype_gates(prep: str):
+    """State preparations and qubit-level gates preserve complex64."""
+    norb = 4
+    rot = ffsim.random.random_unitary(norb, seed=RNG)
+    if prep.endswith("spinful"):
+        nelec: int | tuple[int, int] = (2, 1)
+        qubits = QuantumRegister(2 * norb)
+        circuit = QuantumCircuit(qubits)
+        if prep == "slater_spinful":
+            circuit.append(
+                ffsim.qiskit.PrepareSlaterDeterminantJW(
+                    norb, ([0, 2], [1]), orbital_rotation=rot
+                ),
+                qubits,
+            )
+        else:
+            for q in (0, 2, norb + 1):
+                circuit.x(qubits[q])
+        circuit.append(DiagonalGate([1, 1j, -1, -1j]), [qubits[0], qubits[norb]])
+        circuit.append(UCRZGate([0.2, -0.3]), [qubits[0], qubits[norb]])
+        circuit.append(PhaseOracleGate("a & b"), [qubits[1], qubits[norb + 1]])
+        circuit.swap(qubits[0], qubits[2])
+        circuit.iswap(qubits[1], qubits[3])
+        circuit.cswap(qubits[norb], qubits[0], qubits[1])
+        circuit.append(XXPlusYYGate(0.4, 0.2), [qubits[0], qubits[2]])
+    else:
+        nelec = 2
+        qubits = QuantumRegister(norb)
+        circuit = QuantumCircuit(qubits)
+        if prep == "slater_spinless":
+            circuit.append(
+                ffsim.qiskit.PrepareSlaterDeterminantSpinlessJW(
+                    norb, [0, 2], orbital_rotation=rot
+                ),
+                qubits,
+            )
+        else:
+            for q in (0, 2):
+                circuit.x(qubits[q])
+        circuit.append(DiagonalGate([1, 1j, -1, -1j]), [qubits[0], qubits[1]])
+        circuit.append(UCRZGate([0.2, -0.3]), [qubits[0], qubits[1]])
+        circuit.append(PhaseOracleGate("a & b"), [qubits[1], qubits[2]])
+        circuit.swap(qubits[0], qubits[2])
+        circuit.iswap(qubits[1], qubits[3])
+        circuit.cswap(qubits[3], qubits[0], qubits[1])
+        circuit.append(XXPlusYYGate(0.4, 0.2), [qubits[0], qubits[2]])
+
+    result = ffsim.qiskit.final_state_vector(
+        circuit, norb=norb, nelec=nelec, dtype=np.complex64
+    )
+    expected = ffsim.qiskit.final_state_vector(
+        circuit, norb=norb, nelec=nelec, dtype=np.complex128
+    )
+    assert result.vec.dtype == np.complex64
+    np.testing.assert_allclose(result.vec, expected.vec, rtol=0, atol=1e-5)
 
 
 def _brickwork(norb: int, n_layers: int):
@@ -58,30 +155,34 @@ def _brickwork(norb: int, n_layers: int):
             yield (j, j + 1)
 
 
-@pytest.mark.parametrize("norb, nelec", ffsim.testing.generate_norb_nelec(range(1, 5)))
+@pytest.mark.parametrize(
+    "norb, nelec",
+    ffsim.testing.generate_norb_nelec(exhaustive=False, include_norb_zero=False),
+)
 def test_random_gates_spinful(norb: int, nelec: tuple[int, int]):
     """Test with random gates."""
-    rng = np.random.default_rng(12285)
-
     # Initialize test objects
-    orbital_rotation = ffsim.random.random_unitary(norb, seed=rng)
-    diag_coulomb_mat = ffsim.random.random_real_symmetric_matrix(norb, seed=rng)
+    orbital_rotation = ffsim.random.random_unitary(norb, seed=RNG)
+    diag_coulomb_mat = ffsim.random.random_real_symmetric_matrix(norb, seed=RNG)
     ucj_op_balanced = ffsim.random.random_ucj_op_spin_balanced(
-        norb, n_reps=2, with_final_orbital_rotation=True, seed=rng
+        norb, n_reps=2, with_final_orbital_rotation=True, seed=RNG
     )
     ucj_op_unbalanced = ffsim.random.random_ucj_op_spin_unbalanced(
-        norb, n_reps=2, with_final_orbital_rotation=True, seed=rng
+        norb, n_reps=2, with_final_orbital_rotation=True, seed=RNG
+    )
+    ucj_op_spinless = ffsim.random.random_ucj_op_spinless(
+        norb, n_reps=2, with_final_orbital_rotation=True, seed=RNG
     )
     df_hamiltonian_num_rep = ffsim.random.random_double_factorized_hamiltonian(
-        norb, rank=3, z_representation=False, seed=rng
+        norb, rank=3, z_representation=False, seed=RNG
     )
     df_hamiltonian_z_rep = ffsim.random.random_double_factorized_hamiltonian(
-        norb, rank=3, z_representation=True, seed=rng
+        norb, rank=3, z_representation=True, seed=RNG
     )
     interaction_pairs = list(_brickwork(norb, norb))
-    thetas = rng.uniform(-np.pi, np.pi, size=len(interaction_pairs))
-    phis = rng.uniform(-np.pi, np.pi, size=len(interaction_pairs))
-    phase_angles = rng.uniform(-np.pi, np.pi, size=norb)
+    thetas = RNG.uniform(-np.pi, np.pi, size=len(interaction_pairs))
+    phis = RNG.uniform(-np.pi, np.pi, size=len(interaction_pairs))
+    phase_angles = RNG.uniform(-np.pi, np.pi, size=norb)
     givens_ansatz_op = ffsim.GivensAnsatzOp(
         norb, interaction_pairs, thetas, phis=phis, phase_angles=phase_angles
     )
@@ -93,12 +194,28 @@ def test_random_gates_spinful(norb: int, nelec: tuple[int, int]):
     for q in qubits:
         circuit.append(IGate(), [q])
     circuit.append(ffsim.qiskit.OrbitalRotationJW(norb, orbital_rotation), qubits)
+    circuit.append(ffsim.qiskit.FermionicFFTJW(norb), qubits)
     circuit.append(
         ffsim.qiskit.DiagCoulombEvolutionJW(norb, diag_coulomb_mat, time=1.0), qubits
     )
     circuit.append(ffsim.qiskit.GivensAnsatzOpJW(givens_ansatz_op), qubits)
     circuit.append(ffsim.qiskit.UCJOpSpinBalancedJW(ucj_op_balanced), qubits)
     circuit.append(ffsim.qiskit.UCJOpSpinUnbalancedJW(ucj_op_unbalanced), qubits)
+    for spin_qubits in (qubits[:norb], qubits[norb:]):
+        circuit.append(
+            ffsim.qiskit.OrbitalRotationSpinlessJW(norb, orbital_rotation), spin_qubits
+        )
+        circuit.append(ffsim.qiskit.FermionicFFTSpinlessJW(norb), spin_qubits)
+        circuit.append(
+            ffsim.qiskit.DiagCoulombEvolutionSpinlessJW(
+                norb, diag_coulomb_mat, time=1.0
+            ),
+            spin_qubits,
+        )
+        circuit.append(
+            ffsim.qiskit.GivensAnsatzOpSpinlessJW(givens_ansatz_op), spin_qubits
+        )
+        circuit.append(ffsim.qiskit.UCJOpSpinlessJW(ucj_op_spinless), spin_qubits)
     circuit.append(
         ffsim.qiskit.SimulateTrotterDoubleFactorizedJW(
             df_hamiltonian_num_rep, time=1.0
@@ -122,22 +239,23 @@ def test_random_gates_spinful(norb: int, nelec: tuple[int, int]):
     np.testing.assert_allclose(ffsim_vec, qiskit_vec)
 
 
-@pytest.mark.parametrize("norb, nocc", ffsim.testing.generate_norb_nocc(range(1, 5)))
+@pytest.mark.parametrize(
+    "norb, nocc",
+    ffsim.testing.generate_norb_nocc(exhaustive=False, include_norb_zero=False),
+)
 def test_random_gates_spinless(norb: int, nocc: int):
     """Test with random spinless gates."""
-    rng = np.random.default_rng(52622)
-
     # Initialize test objects
-    orbital_rotation = ffsim.random.random_unitary(norb, seed=rng)
+    orbital_rotation = ffsim.random.random_unitary(norb, seed=RNG)
     interaction_pairs = list(_brickwork(norb, norb))
-    thetas = rng.uniform(-np.pi, np.pi, size=len(interaction_pairs))
-    phis = rng.uniform(-np.pi, np.pi, size=len(interaction_pairs))
-    phase_angles = rng.uniform(-np.pi, np.pi, size=norb)
+    thetas = RNG.uniform(-np.pi, np.pi, size=len(interaction_pairs))
+    phis = RNG.uniform(-np.pi, np.pi, size=len(interaction_pairs))
+    phase_angles = RNG.uniform(-np.pi, np.pi, size=norb)
     givens_ansatz_op = ffsim.GivensAnsatzOp(
         norb, interaction_pairs, thetas, phis=phis, phase_angles=phase_angles
     )
     ucj_op = ffsim.random.random_ucj_op_spinless(
-        norb, n_reps=2, with_final_orbital_rotation=True, seed=rng
+        norb, n_reps=2, with_final_orbital_rotation=True, seed=RNG
     )
 
     # Construct circuit
@@ -149,6 +267,7 @@ def test_random_gates_spinless(norb: int, nocc: int):
     circuit.append(
         ffsim.qiskit.OrbitalRotationSpinlessJW(norb, orbital_rotation), qubits
     )
+    circuit.append(ffsim.qiskit.FermionicFFTSpinlessJW(norb), qubits)
     circuit.append(ffsim.qiskit.GivensAnsatzOpSpinlessJW(givens_ansatz_op), qubits)
     circuit.append(ffsim.qiskit.UCJOpSpinlessJW(ucj_op), qubits)
 
@@ -164,18 +283,55 @@ def test_random_gates_spinless(norb: int, nocc: int):
     np.testing.assert_allclose(ffsim_vec, qiskit_vec)
 
 
+@pytest.mark.parametrize("norb", [6, 8])
+def test_fermionic_fft_composite_spinful(norb: int):
+    """Test fermionic FFT for composite sizes, spinful."""
+    nelec = (norb // 2, norb // 2 - 1)
+    qubits = QuantumRegister(2 * norb)
+    circuit = QuantumCircuit(qubits)
+    circuit.append(ffsim.qiskit.PrepareHartreeFockJW(norb, nelec), qubits)
+    circuit.append(ffsim.qiskit.FermionicFFTJW(norb), qubits)
+    ffsim_vec = ffsim.qiskit.final_state_vector(circuit)
+    expected = ffsim.apply_orbital_rotation(
+        ffsim.hartree_fock_state(norb, nelec),
+        scipy.linalg.dft(norb, scale="sqrtn"),
+        norb=norb,
+        nelec=nelec,
+    )
+    np.testing.assert_allclose(ffsim_vec, expected, atol=1e-12)
+
+
+@pytest.mark.parametrize("norb", [6, 8])
+def test_fermionic_fft_composite_spinless(norb: int):
+    """Test fermionic FFT for composite sizes, spinless."""
+    nocc = norb // 2
+    qubits = QuantumRegister(norb)
+    circuit = QuantumCircuit(qubits)
+    circuit.append(ffsim.qiskit.PrepareHartreeFockSpinlessJW(norb, nocc), qubits)
+    circuit.append(ffsim.qiskit.FermionicFFTSpinlessJW(norb), qubits)
+    ffsim_vec = ffsim.qiskit.final_state_vector(circuit)
+    expected = ffsim.apply_orbital_rotation(
+        ffsim.hartree_fock_state(norb, nocc),
+        scipy.linalg.dft(norb, scale="sqrtn"),
+        norb=norb,
+        nelec=nocc,
+    )
+    np.testing.assert_allclose(ffsim_vec, expected, atol=1e-12)
+
+
 @pytest.mark.parametrize(
     "norb, nelec",
     [
         (norb, nelec)
-        for norb, nelec in ffsim.testing.generate_norb_nelec(range(1, 5))
+        for norb, nelec in ffsim.testing.generate_norb_nelec(
+            exhaustive=False, include_norb_zero=False
+        )
         if nelec != (0, 0)
     ],
 )
 def test_qiskit_gates_spinful(norb: int, nelec: tuple[int, int]):
     """Test with Qiskit gates, spinful."""
-    rng = np.random.default_rng(12285)
-    prng = random.Random(11832)
+    prng = random.Random(RNG.bytes(16))
     pairs = list(itertools.combinations(range(norb), 2))
     prng.shuffle(pairs)
     big_pairs = list(itertools.combinations(range(2 * norb), 2))
@@ -197,15 +353,15 @@ def test_qiskit_gates_spinful(norb: int, nelec: tuple[int, int]):
         circuit.append(IGate(), [q])
     for i, j in prng.choices(pairs, k=len(pairs) // 2):
         circuit.append(
-            XXPlusYYGate(rng.uniform(-10, 10), rng.uniform(-10, 10)),
+            XXPlusYYGate(RNG.uniform(-10, 10), RNG.uniform(-10, 10)),
             [qubits[i], qubits[j]],
         )
         circuit.append(
-            XXPlusYYGate(rng.uniform(-10, 10), rng.uniform(-10, 10)),
+            XXPlusYYGate(RNG.uniform(-10, 10), RNG.uniform(-10, 10)),
             [qubits[norb + j], qubits[norb + i]],
         )
     for q in qubits:
-        circuit.append(PhaseGate(rng.uniform(-10, 10)), [q])
+        circuit.append(PhaseGate(RNG.uniform(-10, 10)), [q])
     if norb == 1:
         circuit.append(
             PhaseOracleGate("x0 ^ x1", var_order=["x0", "x1"]),
@@ -217,36 +373,36 @@ def test_qiskit_gates_spinful(norb: int, nelec: tuple[int, int]):
             [qubits[norb], qubits[0], qubits[norb + 1]],
         )
     for i, j in prng.choices(big_pairs, k=len(big_pairs) // 2):
-        circuit.append(CPhaseGate(rng.uniform(-10, 10)), [qubits[i], qubits[j]])
+        circuit.append(CPhaseGate(RNG.uniform(-10, 10)), [qubits[i], qubits[j]])
     for i, j in prng.choices(big_pairs, k=len(big_pairs) // 2):
         circuit.append(
-            MCPhaseGate(rng.uniform(-10, 10), 1, ctrl_state=prng.randrange(2)),
+            MCPhaseGate(RNG.uniform(-10, 10), 1, ctrl_state=prng.randrange(2)),
             [qubits[i], qubits[j]],
         )
     for i, j, k in prng.choices(triples, k=len(triples) // 2):
         circuit.append(
-            MCPhaseGate(rng.uniform(-10, 10), 2, ctrl_state=prng.randrange(4)),
+            MCPhaseGate(RNG.uniform(-10, 10), 2, ctrl_state=prng.randrange(4)),
             [qubits[i], qubits[j], qubits[k]],
         )
     for i, j, k, m in prng.choices(quadruples, k=len(quadruples) // 2):
         circuit.append(
-            MCPhaseGate(rng.uniform(-10, 10), 3, ctrl_state=prng.randrange(8)),
+            MCPhaseGate(RNG.uniform(-10, 10), 3, ctrl_state=prng.randrange(8)),
             [qubits[i], qubits[j], qubits[k], qubits[m]],
         )
     for i, j in prng.choices(big_pairs, k=len(big_pairs) // 2):
-        circuit.append(CRZGate(rng.uniform(-10, 10)), [qubits[i], qubits[j]])
+        circuit.append(CRZGate(RNG.uniform(-10, 10)), [qubits[i], qubits[j]])
     for q in prng.choices(qubits, k=min(len(qubits), 3)):
-        circuit.append(UCRZGate([rng.uniform(-10, 10)]), [q])
+        circuit.append(UCRZGate([RNG.uniform(-10, 10)]), [q])
     for q_target, q_control in prng.choices(big_pairs, k=min(len(big_pairs), 3)):
         circuit.append(
-            UCRZGate(list(rng.uniform(-10, 10, size=2))),
+            UCRZGate(list(RNG.uniform(-10, 10, size=2))),
             [qubits[q_target], qubits[q_control]],
         )
     for q_target, q_control_0, q_control_1 in prng.choices(
         triples, k=min(len(triples), 3)
     ):
         circuit.append(
-            UCRZGate(list(rng.uniform(-10, 10, size=4))),
+            UCRZGate(list(RNG.uniform(-10, 10, size=4))),
             [qubits[q_target], qubits[q_control_0], qubits[q_control_1]],
         )
     for i, j in prng.choices(big_pairs, k=len(big_pairs) // 2):
@@ -264,29 +420,29 @@ def test_qiskit_gates_spinful(norb: int, nelec: tuple[int, int]):
         circuit.append(iSwapGate(), [qubits[i], qubits[j]])
         circuit.append(iSwapGate(), [qubits[norb + i], qubits[norb + j]])
     for q in qubits:
-        circuit.append(RZGate(rng.uniform(-10, 10)), [q])
+        circuit.append(RZGate(RNG.uniform(-10, 10)), [q])
     for i, j in prng.choices(big_pairs, k=len(big_pairs) // 2):
-        circuit.append(RZZGate(rng.uniform(-10, 10)), [qubits[i], qubits[j]])
+        circuit.append(RZZGate(RNG.uniform(-10, 10)), [qubits[i], qubits[j]])
     for i, j in prng.choices(pairs, k=len(pairs) // 2):
         circuit.append(
-            XXPlusYYGate(rng.uniform(-10, 10), rng.uniform(-10, 10)),
+            XXPlusYYGate(RNG.uniform(-10, 10), RNG.uniform(-10, 10)),
             [qubits[i], qubits[j]],
         )
         circuit.append(
-            XXPlusYYGate(rng.uniform(-10, 10), rng.uniform(-10, 10)),
+            XXPlusYYGate(RNG.uniform(-10, 10), RNG.uniform(-10, 10)),
             [qubits[norb + i], qubits[norb + j]],
         )
         circuit.append(SwapGate(), [qubits[i], qubits[j]])
         circuit.append(SwapGate(), [qubits[norb + i], qubits[norb + j]])
-    chosen = rng.choice(2 * norb, size=min(3, 2 * norb), replace=False)
-    diag = np.exp(1j * rng.uniform(-np.pi, np.pi, size=1 << len(chosen)))
+    chosen = RNG.choice(2 * norb, size=min(3, 2 * norb), replace=False)
+    diag = np.exp(1j * RNG.uniform(-np.pi, np.pi, size=1 << len(chosen)))
     circuit.append(DiagonalGate(diag), [qubits[i] for i in chosen])
-    diag = np.exp(1j * rng.uniform(-np.pi, np.pi, size=1 << 2 * norb))
+    diag = np.exp(1j * RNG.uniform(-np.pi, np.pi, size=1 << 2 * norb))
     circuit.append(DiagonalGate(diag), qubits)
     circuit.append(InnerProductGate(norb), qubits)
-    circuit.append(PermutationGate(list(rng.permutation(norb))), qubits[:norb])
-    circuit.append(PermutationGate(list(rng.permutation(norb))), qubits[norb:])
-    circuit.append(GlobalPhaseGate(rng.uniform(-10, 10)))
+    circuit.append(PermutationGate(list(RNG.permutation(norb))), qubits[:norb])
+    circuit.append(PermutationGate(list(RNG.permutation(norb))), qubits[norb:])
+    circuit.append(GlobalPhaseGate(RNG.uniform(-10, 10)))
 
     # Compute state vector using ffsim
     ffsim_vec = ffsim.qiskit.final_state_vector(circuit, norb=norb, nelec=nelec)
@@ -304,14 +460,15 @@ def test_qiskit_gates_spinful(norb: int, nelec: tuple[int, int]):
     "norb, nocc",
     [
         (norb, nocc)
-        for norb, nocc in ffsim.testing.generate_norb_nocc(range(1, 5))
+        for norb, nocc in ffsim.testing.generate_norb_nocc(
+            exhaustive=False, include_norb_zero=False
+        )
         if nocc
     ],
 )
 def test_qiskit_gates_spinless(norb: int, nocc: int):
     """Test with Qiskit gates, spinless."""
-    rng = np.random.default_rng(12285)
-    prng = random.Random(11832)
+    prng = random.Random(RNG.bytes(16))
     pairs = list(itertools.combinations(range(norb), 2))
     prng.shuffle(pairs)
     triples = list(itertools.combinations(range(norb), 3))
@@ -326,11 +483,11 @@ def test_qiskit_gates_spinless(norb: int, nocc: int):
         circuit.append(IGate(), [q])
     for i, j in prng.choices(pairs, k=len(pairs) // 2):
         circuit.append(
-            XXPlusYYGate(rng.uniform(-10, 10), rng.uniform(-10, 10)),
+            XXPlusYYGate(RNG.uniform(-10, 10), RNG.uniform(-10, 10)),
             [qubits[i], qubits[j]],
         )
     for q in qubits:
-        circuit.append(PhaseGate(rng.uniform(-10, 10)), [q])
+        circuit.append(PhaseGate(RNG.uniform(-10, 10)), [q])
     if norb == 1:
         circuit.append(PhaseOracleGate("x0", var_order=["x0"]), [qubits[0]])
     elif norb == 2:
@@ -341,36 +498,36 @@ def test_qiskit_gates_spinless(norb: int, nocc: int):
             [qubits[2], qubits[0], qubits[1]],
         )
     for i, j in prng.choices(pairs, k=len(pairs) // 2):
-        circuit.append(CPhaseGate(rng.uniform(-10, 10)), [qubits[i], qubits[j]])
+        circuit.append(CPhaseGate(RNG.uniform(-10, 10)), [qubits[i], qubits[j]])
     for i, j in prng.choices(pairs, k=len(pairs) // 2):
         circuit.append(
-            MCPhaseGate(rng.uniform(-10, 10), 1, ctrl_state=prng.randrange(2)),
+            MCPhaseGate(RNG.uniform(-10, 10), 1, ctrl_state=prng.randrange(2)),
             [qubits[i], qubits[j]],
         )
     for i, j, k in prng.choices(triples, k=len(triples) // 2):
         circuit.append(
-            MCPhaseGate(rng.uniform(-10, 10), 2, ctrl_state=prng.randrange(4)),
+            MCPhaseGate(RNG.uniform(-10, 10), 2, ctrl_state=prng.randrange(4)),
             [qubits[i], qubits[j], qubits[k]],
         )
     if norb >= 4:
         circuit.append(
-            MCPhaseGate(rng.uniform(-10, 10), 3, ctrl_state=prng.randrange(8)),
+            MCPhaseGate(RNG.uniform(-10, 10), 3, ctrl_state=prng.randrange(8)),
             qubits,
         )
     for i, j in prng.choices(pairs, k=len(pairs) // 2):
-        circuit.append(CRZGate(rng.uniform(-10, 10)), [qubits[i], qubits[j]])
+        circuit.append(CRZGate(RNG.uniform(-10, 10)), [qubits[i], qubits[j]])
     for q in prng.choices(qubits, k=min(len(qubits), 3)):
-        circuit.append(UCRZGate([rng.uniform(-10, 10)]), [q])
+        circuit.append(UCRZGate([RNG.uniform(-10, 10)]), [q])
     for q_target, q_control in prng.choices(pairs, k=min(len(pairs), 3)):
         circuit.append(
-            UCRZGate(list(rng.uniform(-10, 10, size=2))),
+            UCRZGate(list(RNG.uniform(-10, 10, size=2))),
             [qubits[q_target], qubits[q_control]],
         )
     for q_target, q_control_0, q_control_1 in prng.choices(
         triples, k=min(len(triples), 3)
     ):
         circuit.append(
-            UCRZGate(list(rng.uniform(-10, 10, size=4))),
+            UCRZGate(list(RNG.uniform(-10, 10, size=4))),
             [qubits[q_target], qubits[q_control_0], qubits[q_control_1]],
         )
     for i, j in prng.choices(pairs, k=len(pairs) // 2):
@@ -386,24 +543,24 @@ def test_qiskit_gates_spinless(norb: int, nocc: int):
     for c, i, j in prng.choices(triples, k=len(triples) // 2):
         circuit.append(CSwapGate(), [qubits[c], qubits[i], qubits[j]])
     for q in qubits:
-        circuit.append(RZGate(rng.uniform(-10, 10)), [q])
+        circuit.append(RZGate(RNG.uniform(-10, 10)), [q])
     for i, j in prng.choices(pairs, k=len(pairs) // 2):
-        circuit.append(RZZGate(rng.uniform(-10, 10)), [qubits[i], qubits[j]])
+        circuit.append(RZZGate(RNG.uniform(-10, 10)), [qubits[i], qubits[j]])
         circuit.append(
-            XXPlusYYGate(rng.uniform(-10, 10), rng.uniform(-10, 10)),
+            XXPlusYYGate(RNG.uniform(-10, 10), RNG.uniform(-10, 10)),
             [qubits[i], qubits[j]],
         )
     for i, j in prng.choices(pairs, k=len(pairs) // 2):
         circuit.append(SwapGate(), [qubits[i], qubits[j]])
-    chosen = rng.choice(norb, size=min(3, norb), replace=False)
-    diag = np.exp(1j * rng.uniform(-np.pi, np.pi, size=1 << len(chosen)))
+    chosen = RNG.choice(norb, size=min(3, norb), replace=False)
+    diag = np.exp(1j * RNG.uniform(-np.pi, np.pi, size=1 << len(chosen)))
     circuit.append(DiagonalGate(diag), [qubits[i] for i in chosen])
-    diag = np.exp(1j * rng.uniform(-np.pi, np.pi, size=1 << norb))
+    diag = np.exp(1j * RNG.uniform(-np.pi, np.pi, size=1 << norb))
     circuit.append(DiagonalGate(diag), qubits)
     if norb >= 2:
         circuit.append(InnerProductGate(norb // 2), qubits[: 2 * (norb // 2)])
-    circuit.append(PermutationGate(list(rng.permutation(norb))), qubits)
-    circuit.append(GlobalPhaseGate(rng.uniform(-10, 10)))
+    circuit.append(PermutationGate(list(RNG.permutation(norb))), qubits)
+    circuit.append(GlobalPhaseGate(RNG.uniform(-10, 10)))
 
     # Compute state vector using ffsim
     ffsim_vec = ffsim.qiskit.final_state_vector(circuit, norb=norb, nelec=nocc)
@@ -421,13 +578,14 @@ def test_qiskit_gates_spinless(norb: int, nocc: int):
     "norb, nelec",
     [
         (norb, nelec)
-        for norb, nelec in ffsim.testing.generate_norb_nelec(range(1, 4))
+        for norb, nelec in ffsim.testing.generate_norb_nelec(
+            exhaustive=False, include_norb_zero=False
+        )
         if nelec != (0, 0)
     ],
 )
 def test_z_s_t_gates_spinful(norb: int, nelec: tuple[int, int]):
     """Test Z, S, and T gates, spinful."""
-    rng = np.random.default_rng(12285)
     qubits = QuantumRegister(2 * norb)
     n_alpha, n_beta = nelec
     for gate in [ZGate, SGate, SdgGate, TGate, TdgGate]:
@@ -438,11 +596,11 @@ def test_z_s_t_gates_spinful(norb: int, nelec: tuple[int, int]):
             circuit.append(XGate(), [qubits[norb + i]])
         for i, j in _brickwork(norb, 2):
             circuit.append(
-                XXPlusYYGate(rng.uniform(-10, 10), rng.uniform(-10, 10)),
+                XXPlusYYGate(RNG.uniform(-10, 10), RNG.uniform(-10, 10)),
                 [qubits[i], qubits[j]],
             )
             circuit.append(
-                XXPlusYYGate(rng.uniform(-10, 10), rng.uniform(-10, 10)),
+                XXPlusYYGate(RNG.uniform(-10, 10), RNG.uniform(-10, 10)),
                 [qubits[norb + i], qubits[norb + j]],
             )
         for q in qubits:
@@ -458,13 +616,14 @@ def test_z_s_t_gates_spinful(norb: int, nelec: tuple[int, int]):
     "norb, nocc",
     [
         (norb, nocc)
-        for norb, nocc in ffsim.testing.generate_norb_nocc(range(1, 4))
+        for norb, nocc in ffsim.testing.generate_norb_nocc(
+            exhaustive=False, include_norb_zero=False
+        )
         if nocc
     ],
 )
 def test_z_s_t_gates_spinless(norb: int, nocc: int):
     """Test Z, S, and T gates, spinless."""
-    rng = np.random.default_rng(12285)
     qubits = QuantumRegister(norb)
     for gate in [ZGate, SGate, SdgGate, TGate, TdgGate]:
         circuit = QuantumCircuit(qubits)
@@ -472,7 +631,7 @@ def test_z_s_t_gates_spinless(norb: int, nocc: int):
             circuit.append(XGate(), [qubits[i]])
         for i, j in _brickwork(norb, 2):
             circuit.append(
-                XXPlusYYGate(rng.uniform(-10, 10), rng.uniform(-10, 10)),
+                XXPlusYYGate(RNG.uniform(-10, 10), RNG.uniform(-10, 10)),
                 [qubits[i], qubits[j]],
             )
         for q in qubits:
@@ -489,8 +648,6 @@ def test_qiskit_gates_norb_nelec():
     norb = 4
     nelec = (2, 2)
 
-    rng = np.random.default_rng(12285)
-
     # Construct circuit
     qubits = QuantumRegister(2 * norb)
     circuit = QuantumCircuit(qubits)
@@ -501,11 +658,11 @@ def test_qiskit_gates_norb_nelec():
         circuit.append(XGate(), [qubits[norb + i]])
     for i, j in _brickwork(norb, norb):
         circuit.append(
-            XXPlusYYGate(rng.uniform(-10, 10), rng.uniform(-10, 10)),
+            XXPlusYYGate(RNG.uniform(-10, 10), RNG.uniform(-10, 10)),
             [qubits[i], qubits[j]],
         )
         circuit.append(
-            XXPlusYYGate(rng.uniform(-10, 10), rng.uniform(-10, 10)),
+            XXPlusYYGate(RNG.uniform(-10, 10), RNG.uniform(-10, 10)),
             [qubits[norb + j], qubits[norb + i]],
         )
 

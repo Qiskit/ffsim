@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2024.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -36,7 +38,7 @@ def jordan_wigner(
     result of this convention, the qubit index that an orbital is mapped to depends on
     the total number of spatial orbitals. By default, the total number of spatial
     orbitals is automatically determined by the largest-index orbital present in the
-    operator, but you can manually specify the number using the `norb` argument.
+    operator, but you can manually specify the number using the ``norb`` argument.
 
     Args:
         op: The fermion operator to transform.
@@ -62,7 +64,7 @@ def jordan_wigner(
             [("", [], 0.0)], num_qubits=2 * (norb or 0)
         )
 
-    norb_in_op = 1 + max(orb for term in op for _, _, orb in term)
+    norb_in_op = 1 + max((orb for term in op for _, _, orb in term), default=-1)
     if norb is None:
         norb = norb_in_op
     if norb < norb_in_op:

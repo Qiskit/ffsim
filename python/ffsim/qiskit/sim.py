@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2024.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -17,7 +19,9 @@ import math
 from typing import Sequence, cast
 
 import numpy as np
-from qiskit.circuit import CircuitInstruction, QuantumCircuit
+import scipy.linalg
+from numpy.typing import DTypeLike
+from qiskit.circuit import CircuitInstruction, Gate, QuantumCircuit
 from qiskit.circuit.library import (
     Barrier,
     CCZGate,
@@ -51,10 +55,13 @@ from qiskit.circuit.library import (
 )
 from qiskit.converters import circuit_to_dag, dag_to_circuit
 
-from ffsim import gates, protocols, states, trotter
+from ffsim import gates, protocols, states, trotter, variational
+from ffsim._dtype import as_complex_state_vector
 from ffsim.qiskit.gates import (
     DiagCoulombEvolutionJW,
     DiagCoulombEvolutionSpinlessJW,
+    FermionicFFTJW,
+    FermionicFFTSpinlessJW,
     GivensAnsatzOpJW,
     GivensAnsatzOpSpinlessJW,
     OrbitalRotationJW,
@@ -68,16 +75,23 @@ from ffsim.qiskit.gates import (
     UCJOpSpinlessJW,
     UCJOpSpinUnbalancedJW,
 )
-from ffsim.spin import Spin
 from ffsim.states.bitstring import BitstringType, restrict_bitstrings
+from ffsim.states.spin import Spin, pair_for_spin
 
 
 def final_state_vector(
     circuit: QuantumCircuit,
     norb: int | None = None,
     nelec: int | tuple[int, int] | None = None,
+    *,
+    dtype: DTypeLike = complex,
 ) -> states.StateVector:
     """Return the final state vector of a fermionic quantum circuit.
+
+    In a spinful circuit, spinless orbital rotation, fermionic FFT, Givens ansatz,
+    diagonal Coulomb evolution, and UCJ gates may act on a single spin sector.
+    Each such gate must act on all ``norb`` alpha qubits or all ``norb`` beta
+    qubits, in ascending order.
 
     Args:
         norb: The number of spatial orbitals.
@@ -85,6 +99,11 @@ def final_state_vector(
             spinless system, or a pair of integers storing the numbers of spin alpha
             and spin beta fermions.
         circuit: The circuit composed of fermionic gates.
+        dtype: The data type of the state vector, either ``complex128`` (the
+            default) or ``complex64``. A real data type is promoted to the complex
+            data type of the same precision. With ``complex64``, the gates are
+            applied in single precision, which halves the memory used by the state
+            vector.
 
     Returns:
         The final state vector that results from applying the circuit to the vacuum
@@ -92,7 +111,9 @@ def final_state_vector(
     """
     if not circuit.data:
         raise ValueError("Circuit must contain at least one instruction.")
-    state_vector, remaining_circuit = _prepare_state_vector(circuit, norb, nelec)
+    state_vector, remaining_circuit = _prepare_state_vector(
+        circuit, norb, nelec, dtype=dtype
+    )
     if norb is not None and norb != state_vector.norb:
         raise ValueError(
             "norb did not match the circuit's state preparation. "
@@ -116,7 +137,11 @@ def final_state_vector(
 
 
 def _prepare_state_vector(
-    circuit: QuantumCircuit, norb: int | None, nelec: int | tuple[int, int] | None
+    circuit: QuantumCircuit,
+    norb: int | None,
+    nelec: int | tuple[int, int] | None,
+    *,
+    dtype: DTypeLike,
 ) -> tuple[states.StateVector, QuantumCircuit]:
     instruction = circuit.data[0]
     op = instruction.operation
@@ -140,7 +165,7 @@ def _prepare_state_vector(
         if isinstance(op, (PrepareHartreeFockJW, PrepareHartreeFockSpinlessJW)):
             norb = op.norb
             nelec = op.nelec
-            vec = states.hartree_fock_state(norb, nelec)
+            vec = states.hartree_fock_state(norb, nelec, dtype=dtype)
 
         if isinstance(op, PrepareSlaterDeterminantJW):
             norb = op.norb
@@ -150,13 +175,17 @@ def _prepare_state_vector(
                 norb,
                 occupied_orbitals=op.occupied_orbitals,
                 orbital_rotation=(op.orbital_rotation_a, op.orbital_rotation_b),
+                dtype=dtype,
             )
 
         if isinstance(op, PrepareSlaterDeterminantSpinlessJW):
             norb = op.norb
             nelec = len(op.occupied_orbitals)
             vec = states.slater_determinant(
-                op.norb, op.occupied_orbitals, orbital_rotation=op.orbital_rotation
+                op.norb,
+                op.occupied_orbitals,
+                orbital_rotation=op.orbital_rotation,
+                dtype=dtype,
             )
 
         remaining_circuit = QuantumCircuit.from_instructions(circuit.data[1:])
@@ -178,7 +207,7 @@ def _prepare_state_vector(
             # Spinless case
             norb = cast(int, circuit.num_qubits)
             nelec = len(qubit_indices)
-            vec = states.slater_determinant(norb, qubit_indices)
+            vec = states.slater_determinant(norb, qubit_indices, dtype=dtype)
         else:
             # Spinful case
             assert circuit.num_qubits % 2 == 0
@@ -186,7 +215,7 @@ def _prepare_state_vector(
             occ_a = [i for i in qubit_indices if i < norb]
             occ_b = [i - norb for i in qubit_indices if i >= norb]
             nelec = (len(occ_a), len(occ_b))
-            vec = states.slater_determinant(norb, (occ_a, occ_b))
+            vec = states.slater_determinant(norb, (occ_a, occ_b), dtype=dtype)
         return states.StateVector(vec=vec, norb=norb, nelec=nelec), remaining_circuit
 
 
@@ -229,6 +258,21 @@ def _evolve_state_vector_spinless(
             )
         vec = gates.apply_orbital_rotation(
             vec, op.orbital_rotation, norb=norb, nelec=nelec, copy=False
+        )
+        return states.StateVector(vec=vec, norb=norb, nelec=nelec)
+
+    if isinstance(op, FermionicFFTSpinlessJW):
+        if not consecutive_sorted:
+            raise ValueError(
+                f"Gate of type '{op.__class__.__name__}' must be applied to "
+                "consecutive qubits, in ascending order."
+            )
+        vec = gates.apply_orbital_rotation(
+            vec,
+            scipy.linalg.dft(norb, scale="sqrtn"),
+            norb=norb,
+            nelec=nelec,
+            copy=False,
         )
         return states.StateVector(vec=vec, norb=norb, nelec=nelec)
 
@@ -493,6 +537,66 @@ def _evolve_state_vector_spinful(
     norb = state_vector.norb
     nelec = cast(tuple[int, int], state_vector.nelec)
 
+    if isinstance(
+        op,
+        (OrbitalRotationSpinlessJW, FermionicFFTSpinlessJW, GivensAnsatzOpSpinlessJW),
+    ):
+        spin = _spinless_gate_spin(op, qubit_indices, norb)
+        if isinstance(op, OrbitalRotationSpinlessJW):
+            orbital_rotation = op.orbital_rotation
+        elif isinstance(op, FermionicFFTSpinlessJW):
+            orbital_rotation = scipy.linalg.dft(norb, scale="sqrtn")
+        else:
+            orbital_rotation = op.givens_ansatz_op.to_orbital_rotation()
+        vec = gates.apply_orbital_rotation(
+            vec,
+            pair_for_spin(orbital_rotation, spin),
+            norb=norb,
+            nelec=nelec,
+            copy=False,
+        )
+        return states.StateVector(vec=vec, norb=norb, nelec=nelec)
+
+    if isinstance(op, DiagCoulombEvolutionSpinlessJW):
+        spin = _spinless_gate_spin(op, qubit_indices, norb)
+        mat_aa, mat_bb = pair_for_spin(op.mat, spin)
+        vec = gates.apply_diag_coulomb_evolution(
+            vec,
+            (mat_aa, None, mat_bb),
+            op.time,
+            norb=norb,
+            nelec=nelec,
+            copy=False,
+        )
+        return states.StateVector(vec=vec, norb=norb, nelec=nelec)
+
+    if isinstance(op, UCJOpSpinlessJW):
+        spin = _spinless_gate_spin(op, qubit_indices, norb)
+        spin_index = 0 if spin is Spin.ALPHA else 1
+        ucj_op = op.ucj_op
+        # Embed the operator with identity rotations and no interactions on the
+        # other spin. Applying UCJOpSpinless with spinful nelec acts on both spins.
+        diag_coulomb_mats = np.zeros((ucj_op.n_reps, 3, norb, norb))
+        diag_coulomb_mats[:, 2 * spin_index] = ucj_op.diag_coulomb_mats
+        orbital_rotations = np.tile(np.eye(norb), (ucj_op.n_reps, 2, 1, 1)).astype(
+            complex
+        )
+        orbital_rotations[:, spin_index] = ucj_op.orbital_rotations
+        final_orbital_rotation = None
+        if ucj_op.final_orbital_rotation is not None:
+            final_orbital_rotation = np.tile(np.eye(norb), (2, 1, 1)).astype(complex)
+            final_orbital_rotation[spin_index] = ucj_op.final_orbital_rotation
+        spinful_ucj_op = variational.UCJOpSpinUnbalanced(
+            diag_coulomb_mats,
+            orbital_rotations,
+            final_orbital_rotation,
+            validate=False,
+        )
+        vec = protocols.apply_unitary(
+            vec, spinful_ucj_op, norb=norb, nelec=nelec, copy=False
+        )
+        return states.StateVector(vec=vec, norb=norb, nelec=nelec)
+
     if isinstance(op, DiagCoulombEvolutionJW):
         vec = gates.apply_diag_coulomb_evolution(
             vec,
@@ -527,6 +631,21 @@ def _evolve_state_vector_spinful(
         )
         vec = gates.apply_orbital_rotation(
             vec, (None, op.orbital_rotation_b), norb=norb, nelec=nelec, copy=False
+        )
+        return states.StateVector(vec=vec, norb=norb, nelec=nelec)
+
+    if isinstance(op, FermionicFFTJW):
+        if not consecutive_sorted:
+            raise ValueError(
+                f"Gate of type '{op.__class__.__name__}' must be applied to "
+                "consecutive qubits, in ascending order."
+            )
+        vec = gates.apply_orbital_rotation(
+            vec,
+            scipy.linalg.dft(norb, scale="sqrtn"),
+            norb=norb,
+            nelec=nelec,
+            copy=False,
         )
         return states.StateVector(vec=vec, norb=norb, nelec=nelec)
 
@@ -902,6 +1021,18 @@ def _evolve_state_vector_spinful(
     raise ValueError(f"Unsupported gate for spinful circuit: {op}.")
 
 
+def _spinless_gate_spin(op: Gate, qubit_indices: list[int], norb: int) -> Spin:
+    """Validate that a spinless gate acts on one complete spin sector."""
+    if qubit_indices == list(range(norb)):
+        return Spin.ALPHA
+    if qubit_indices == list(range(norb, 2 * norb)):
+        return Spin.BETA
+    raise ValueError(
+        f"Gate of type '{op.__class__.__name__}' must be applied to all qubits "
+        "of a single spin sector, in ascending order."
+    )
+
+
 def _extract_x_gates(circuit: QuantumCircuit) -> tuple[list[int], QuantumCircuit]:
     """Extract X gates from the beginning of a circuit.
 
@@ -1016,12 +1147,11 @@ def _apply_diagonal_gate(
     *,
     copy: bool = True,
 ) -> np.ndarray:
-    if copy:
-        vec = vec.copy()
+    vec = as_complex_state_vector(vec, copy=copy)
     addresses = np.arange(len(vec))
     strings = states.addresses_to_strings(addresses, norb=norb, nelec=nelec)
     restricted = restrict_bitstrings(strings, qubit_indices, BitstringType.INT)
-    phases = np.asarray(diag)[restricted]
+    phases = np.asarray(diag, dtype=vec.dtype)[restricted]
     vec *= phases
     return vec
 
@@ -1035,8 +1165,7 @@ def _apply_swap_defect(
     *,
     copy: bool = True,
 ) -> np.ndarray:
-    if copy:
-        vec = vec.copy()
+    vec = as_complex_state_vector(vec, copy=copy)
     i, j = target_orbs
     if abs(i - j) == 1:
         return vec
@@ -1071,8 +1200,7 @@ def _apply_swap(
     *,
     copy: bool = True,
 ) -> np.ndarray:
-    if copy:
-        vec = vec.copy()
+    vec = as_complex_state_vector(vec, copy=copy)
     i, j = target_orbs
     vec = _apply_swap_defect(vec, (i, j), norb=norb, nelec=nelec, spin=spin, copy=False)
     vec = gates.apply_fswap_gate(
@@ -1094,8 +1222,7 @@ def _apply_iswap(
     *,
     copy: bool = True,
 ) -> np.ndarray:
-    if copy:
-        vec = vec.copy()
+    vec = as_complex_state_vector(vec, copy=copy)
     i, j = target_orbs
     vec = _apply_swap_defect(vec, (i, j), norb=norb, nelec=nelec, spin=spin, copy=False)
     vec = gates.apply_givens_rotation(
@@ -1121,8 +1248,7 @@ def _apply_cswap(
     *,
     copy: bool = True,
 ) -> np.ndarray:
-    if copy:
-        vec = vec.copy()
+    vec = as_complex_state_vector(vec, copy=copy)
     strings = states.addresses_to_strings(np.arange(len(vec)), norb=norb, nelec=nelec)
     strings = np.asarray(strings, dtype=int)
     i, j = target_orbs
@@ -1147,8 +1273,7 @@ def _apply_xx_plus_yy(
     *,
     copy: bool = True,
 ) -> np.ndarray:
-    if copy:
-        vec = vec.copy()
+    vec = as_complex_state_vector(vec, copy=copy)
     i, j = target_orbs
     vec = _apply_swap_defect(vec, (i, j), norb=norb, nelec=nelec, spin=spin, copy=False)
     vec = gates.apply_givens_rotation(

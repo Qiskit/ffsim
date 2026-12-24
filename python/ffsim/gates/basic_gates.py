@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -19,36 +21,11 @@ from collections.abc import Sequence
 import numpy as np
 
 from ffsim import linalg
+from ffsim._dtype import as_complex_state_vector
+from ffsim._lib import apply_phase_shift_in_place
 from ffsim.gates.num_op_sum import apply_num_op_sum_evolution
 from ffsim.gates.orbital_rotation import _one_subspace_indices, apply_orbital_rotation
-from ffsim.spin import Spin, pair_for_spin
-
-
-def _apply_phase_shift(
-    vec: np.ndarray,
-    phase: complex,
-    target_orbs: tuple[tuple[int, ...], tuple[int, ...]],
-    norb: int,
-    nelec: tuple[int, int],
-    *,
-    copy: bool = True,
-) -> np.ndarray:
-    """Apply a phase shift controlled on target orbitals.
-
-    Multiplies by the phase each coefficient corresponding to a string in which
-    the target orbitals are all 1 (occupied).
-    """
-    if copy:
-        vec = vec.copy()
-    n_alpha, n_beta = nelec
-    dim_a = math.comb(norb, n_alpha)
-    dim_b = math.comb(norb, n_beta)
-    vec = vec.reshape((dim_a, dim_b))
-    target_orbs_a, target_orbs_b = target_orbs
-    indices_a = _one_subspace_indices(norb, n_alpha, target_orbs_a)
-    indices_b = _one_subspace_indices(norb, n_beta, target_orbs_b)
-    vec[np.ix_(indices_a, indices_b)] *= phase
-    return vec.reshape(-1)
+from ffsim.states.spin import Spin, pair_for_spin
 
 
 def apply_givens_rotation(
@@ -69,10 +46,10 @@ def apply_givens_rotation(
     .. math::
 
         \text{G}(\theta, \varphi, (p, q)) = \prod_{\sigma}
-        \exp\left(i\varphi a^\dagger_{\sigma, p} a_{\sigma, p}\right)
-        \exp\left(\theta (a^\dagger_{\sigma, p} a_{\sigma, q}
-        - a^\dagger_{\sigma, q} a_{\sigma, p})\right)
-        \exp\left(-i\varphi a^\dagger_{\sigma, p} a_{\sigma, p}\right)
+        \exp\left(i\varphi a^\dagger_{p\sigma} a_{p\sigma}\right)
+        \exp\left(\theta (a^\dagger_{p\sigma} a_{q\sigma}
+        - a^\dagger_{q\sigma} a_{p\sigma})\right)
+        \exp\left(-i\varphi a^\dagger_{p\sigma} a_{p\sigma}\right)
 
     Under the Jordan-Wigner transform, this gate has the following matrix when applied
     to neighboring qubits:
@@ -87,7 +64,9 @@ def apply_givens_rotation(
         \end{pmatrix}
 
     Args:
-        vec: The state vector to be transformed.
+        vec: The state vector to be transformed. A ``complex64`` or ``complex128``
+            vector keeps its data type, and a real vector is promoted to the complex
+            data type of the same precision. See :doc:`/explanations/precision`.
         theta: The rotation angle.
         target_orbs: The orbitals (p, q) to rotate.
         norb: The number of spatial orbitals.
@@ -103,9 +82,9 @@ def apply_givens_rotation(
         phi: The optional phase angle.
         copy: Whether to copy the vector before operating on it.
 
-            - If `copy=True` then this function always returns a newly allocated
+            - If ``copy=True`` then this function always returns a newly allocated
               vector and the original vector is left untouched.
-            - If `copy=False` then this function may still return a newly allocated
+            - If ``copy=False`` then this function may still return a newly allocated
               vector, but the original vector may have its data overwritten.
               It is also possible that the original vector is returned,
               modified in-place.
@@ -140,8 +119,8 @@ def apply_tunneling_interaction(
     .. math::
 
         \text{T}(\theta, (p, q)) = \prod_\sigma
-        \exp\left(i \theta (a^\dagger_{\sigma, p} a_{\sigma, q}
-        + a^\dagger_{\sigma, q} a_{\sigma, p})\right)
+        \exp\left(i \theta (a^\dagger_{p\sigma} a_{q\sigma}
+        + a^\dagger_{q\sigma} a_{p\sigma})\right)
 
     Under the Jordan-Wigner transform, this gate has the following matrix when applied
     to neighboring qubits:
@@ -156,7 +135,9 @@ def apply_tunneling_interaction(
         \end{pmatrix}
 
     Args:
-        vec: The state vector to be transformed.
+        vec: The state vector to be transformed. A ``complex64`` or ``complex128``
+            vector keeps its data type, and a real vector is promoted to the complex
+            data type of the same precision. See :doc:`/explanations/precision`.
         theta: The rotation angle.
         target_orbs: The orbitals (p, q) on which to apply the interaction.
         norb: The number of spatial orbitals.
@@ -171,9 +152,9 @@ def apply_tunneling_interaction(
               :const:`ffsim.Spin.ALPHA_AND_BETA` (this is the default value).
         copy: Whether to copy the vector before operating on it.
 
-            - If `copy=True` then this function always returns a newly allocated
+            - If ``copy=True`` then this function always returns a newly allocated
               vector and the original vector is left untouched.
-            - If `copy=False` then this function may still return a newly allocated
+            - If ``copy=False`` then this function may still return a newly allocated
               vector, but the original vector may have its data overwritten.
               It is also possible that the original vector is returned,
               modified in-place.
@@ -209,10 +190,12 @@ def apply_num_interaction(
     .. math::
 
         \text{N}(\theta, p) = \prod_{\sigma}
-        \exp\left(i \theta a^\dagger_{\sigma, p} a_{\sigma, p}\right)
+        \exp\left(i \theta a^\dagger_{p\sigma} a_{p\sigma}\right)
 
     Args:
-        vec: The state vector to be transformed.
+        vec: The state vector to be transformed. A ``complex64`` or ``complex128``
+            vector keeps its data type, and a real vector is promoted to the complex
+            data type of the same precision. See :doc:`/explanations/precision`.
         theta: The rotation angle.
         target_orb: The orbital on which to apply the interaction.
         norb: The number of spatial orbitals.
@@ -227,22 +210,21 @@ def apply_num_interaction(
               :const:`ffsim.Spin.ALPHA_AND_BETA` (this is the default value).
         copy: Whether to copy the vector before operating on it.
 
-            - If `copy=True` then this function always returns a newly allocated
+            - If ``copy=True`` then this function always returns a newly allocated
               vector and the original vector is left untouched.
-            - If `copy=False` then this function may still return a newly allocated
+            - If ``copy=False`` then this function may still return a newly allocated
               vector, but the original vector may have its data overwritten.
               It is also possible that the original vector is returned,
               modified in-place.
     """
-    if copy:
-        vec = vec.copy()
+    vec = as_complex_state_vector(vec, copy=copy)
     coeffs = linalg.one_hot((norb,), target_orb)
     if isinstance(nelec, int):
         return apply_num_op_sum_evolution(
-            vec, coeffs, -theta, norb=norb, nelec=nelec, copy=copy
+            vec, coeffs, -theta, norb=norb, nelec=nelec, copy=False
         )
     return apply_num_op_sum_evolution(
-        vec, pair_for_spin(coeffs, spin), -theta, norb=norb, nelec=nelec, copy=copy
+        vec, pair_for_spin(coeffs, spin), -theta, norb=norb, nelec=nelec, copy=False
     )
 
 
@@ -263,11 +245,13 @@ def apply_num_num_interaction(
     .. math::
 
         \text{NN}(\theta, (p, q)) = \prod_{\sigma}
-        \exp\left(i \theta a^\dagger_{\sigma, p} a_{\sigma, p}
-        a^\dagger_{\sigma, q} a_{\sigma, q}\right)
+        \exp\left(i \theta a^\dagger_{p\sigma} a_{p\sigma}
+        a^\dagger_{q\sigma} a_{q\sigma}\right)
 
     Args:
-        vec: The state vector to be transformed.
+        vec: The state vector to be transformed. A ``complex64`` or ``complex128``
+            vector keeps its data type, and a real vector is promoted to the complex
+            data type of the same precision. See :doc:`/explanations/precision`.
         theta: The rotation angle.
         target_orbs: The orbitals (p, q) to interact.
         norb: The number of spatial orbitals.
@@ -282,9 +266,9 @@ def apply_num_num_interaction(
               :const:`ffsim.Spin.ALPHA_AND_BETA` (this is the default value).
         copy: Whether to copy the vector before operating on it.
 
-            - If `copy=True` then this function always returns a newly allocated
+            - If ``copy=True`` then this function always returns a newly allocated
               vector and the original vector is left untouched.
-            - If `copy=False` then this function may still return a newly allocated
+            - If ``copy=False`` then this function may still return a newly allocated
               vector, but the original vector may have its data overwritten.
               It is also possible that the original vector is returned,
               modified in-place.
@@ -293,8 +277,7 @@ def apply_num_num_interaction(
         raise ValueError(
             f"The orbitals to interact must be distinct. Got {target_orbs}."
         )
-    if copy:
-        vec = vec.copy()
+    vec = as_complex_state_vector(vec, copy=copy)
     if isinstance(nelec, int):
         return apply_num_op_prod_interaction(
             vec,
@@ -341,26 +324,27 @@ def apply_on_site_interaction(
     .. math::
 
         \text{OS}(\theta, p) =
-        \exp\left(i \theta a^\dagger_{\alpha, p} a_{\alpha, p}
-        a^\dagger_{\beta, p} a_{\beta, p}\right)
+        \exp\left(i \theta a^\dagger_{p\alpha} a_{p\alpha}
+        a^\dagger_{p\beta} a_{p\beta}\right)
 
     Args:
-        vec: The state vector to be transformed.
+        vec: The state vector to be transformed. A ``complex64`` or ``complex128``
+            vector keeps its data type, and a real vector is promoted to the complex
+            data type of the same precision. See :doc:`/explanations/precision`.
         theta: The rotation angle.
         target_orb: The orbital on which to apply the interaction.
         norb: The number of spatial orbitals.
         nelec: The number of alpha and beta electrons.
         copy: Whether to copy the vector before operating on it.
 
-            - If `copy=True` then this function always returns a newly allocated
+            - If ``copy=True`` then this function always returns a newly allocated
               vector and the original vector is left untouched.
-            - If `copy=False` then this function may still return a newly allocated
+            - If ``copy=False`` then this function may still return a newly allocated
               vector, but the original vector may have its data overwritten.
               It is also possible that the original vector is returned,
               modified in-place.
     """
-    if copy:
-        vec = vec.copy()
+    vec = as_complex_state_vector(vec, copy=copy)
     vec = apply_num_op_prod_interaction(
         vec,
         theta,
@@ -389,12 +373,14 @@ def apply_num_op_prod_interaction(
 
         \text{NP}(\theta, (S_\alpha, S_\beta)) =
         \exp\left(i \theta
-        \prod_{p \in S_\alpha} a^\dagger_{\alpha, p} a_{\alpha, p}
-        \prod_{p \in S_\beta} a^\dagger_{\beta, p} a_{\beta, p}
+        \prod_{p \in S_\alpha} a^\dagger_{p\alpha} a_{p\alpha}
+        \prod_{p \in S_\beta} a^\dagger_{p\beta} a_{p\beta}
         \right)
 
     Args:
-        vec: The state vector to be transformed.
+        vec: The state vector to be transformed. A ``complex64`` or ``complex128``
+            vector keeps its data type, and a real vector is promoted to the complex
+            data type of the same precision. See :doc:`/explanations/precision`.
         theta: The rotation angle.
         target_orbs: A pair of lists of integers giving the orbitals on which to apply
             the interaction. The first list specifies the alpha orbitals and the second
@@ -403,25 +389,28 @@ def apply_num_op_prod_interaction(
         nelec: The number of alpha and beta electrons.
         copy: Whether to copy the vector before operating on it.
 
-            - If `copy=True` then this function always returns a newly allocated
+            - If ``copy=True`` then this function always returns a newly allocated
               vector and the original vector is left untouched.
-            - If `copy=False` then this function may still return a newly allocated
+            - If ``copy=False`` then this function may still return a newly allocated
               vector, but the original vector may have its data overwritten.
               It is also possible that the original vector is returned,
               modified in-place.
     """
-    if copy:
-        vec = vec.copy()
-    alpha_orbs, beta_orbs = target_orbs
-    vec = _apply_phase_shift(
-        vec,
-        cmath.exp(1j * theta),
-        (tuple(alpha_orbs), tuple(beta_orbs)),
-        norb=norb,
-        nelec=nelec,
-        copy=False,
+    vec = as_complex_state_vector(vec, copy=copy)
+    n_alpha, n_beta = nelec
+    dim_a = math.comb(norb, n_alpha)
+    dim_b = math.comb(norb, n_beta)
+    vec = vec.reshape((dim_a, dim_b))
+    # Tuples because _one_subspace_indices is cached on its arguments
+    alpha_orbs, beta_orbs = map(tuple, target_orbs)
+    # None selects all rows or columns, which avoids indexing when a spin sector
+    # has no target orbitals
+    row_indices = (
+        _one_subspace_indices(norb, n_alpha, alpha_orbs) if alpha_orbs else None
     )
-    return vec
+    col_indices = _one_subspace_indices(norb, n_beta, beta_orbs) if beta_orbs else None
+    apply_phase_shift_in_place(vec, cmath.exp(1j * theta), row_indices, col_indices)
+    return vec.reshape(-1)
 
 
 def apply_hop_gate(
@@ -445,10 +434,10 @@ def apply_hop_gate(
             \text{Hop}&(\theta, (p, q))
             = \text{NN}(\pi, (p, q)) \text{G}(\theta, (p, q)) \\
             &= \prod_{\sigma}
-            \exp\left(i \theta a^\dagger_{\sigma, p} a_{\sigma, p}
-            a^\dagger_{\sigma, q} a_{\sigma, q}\right)
-            \exp\left(\theta (a^\dagger_{\sigma, p} a_{\sigma, q}
-            - a^\dagger_{\sigma, q} a_{\sigma, p})\right)
+            \exp\left(i \theta a^\dagger_{p\sigma} a_{p\sigma}
+            a^\dagger_{q\sigma} a_{q\sigma}\right)
+            \exp\left(\theta (a^\dagger_{p\sigma} a_{q\sigma}
+            - a^\dagger_{q\sigma} a_{p\sigma})\right)
         \end{align}
 
     Under the Jordan-Wigner transform, this gate has the following matrix when applied
@@ -464,7 +453,9 @@ def apply_hop_gate(
         \end{pmatrix}
 
     Args:
-        vec: The state vector to be transformed.
+        vec: The state vector to be transformed. A ``complex64`` or ``complex128``
+            vector keeps its data type, and a real vector is promoted to the complex
+            data type of the same precision. See :doc:`/explanations/precision`.
         theta: The rotation angle.
         target_orbs: The orbitals (p, q) to interact.
         norb: The number of spatial orbitals.
@@ -479,15 +470,14 @@ def apply_hop_gate(
               :const:`ffsim.Spin.ALPHA_AND_BETA` (this is the default value).
         copy: Whether to copy the vector before operating on it.
 
-            - If `copy=True` then this function always returns a newly allocated
+            - If ``copy=True`` then this function always returns a newly allocated
               vector and the original vector is left untouched.
-            - If `copy=False` then this function may still return a newly allocated
+            - If ``copy=False`` then this function may still return a newly allocated
               vector, but the original vector may have its data overwritten.
               It is also possible that the original vector is returned,
               modified in-place.
     """
-    if copy:
-        vec = vec.copy()
+    vec = as_complex_state_vector(vec, copy=copy)
     vec = apply_givens_rotation(
         vec, theta, target_orbs, norb=norb, nelec=nelec, spin=spin, copy=False
     )
@@ -519,10 +509,10 @@ def apply_fsim_gate(
             \text{fSim}&(\theta, \phi, (p, q))
             = \text{NN}(-\phi, (p, q)) \text{T}(-\theta, (p, q)) \\
             &= \prod_\sigma
-            \exp\left(-i \phi a^\dagger_{\sigma, p} a_{\sigma, p}
-            a^\dagger_{\sigma, q} a_{\sigma, q}\right)
-            \exp\left(-i \theta (a^\dagger_{\sigma, p} a_{\sigma, q}
-            + a^\dagger_{\sigma, q} a_{\sigma, p})\right)
+            \exp\left(-i \phi a^\dagger_{p\sigma} a_{p\sigma}
+            a^\dagger_{q\sigma} a_{q\sigma}\right)
+            \exp\left(-i \theta (a^\dagger_{p\sigma} a_{q\sigma}
+            + a^\dagger_{q\sigma} a_{p\sigma})\right)
         \end{align}
 
     Under the Jordan-Wigner transform, this gate has the following matrix when applied
@@ -538,7 +528,9 @@ def apply_fsim_gate(
         \end{pmatrix}
 
     Args:
-        vec: The state vector to be transformed.
+        vec: The state vector to be transformed. A ``complex64`` or ``complex128``
+            vector keeps its data type, and a real vector is promoted to the complex
+            data type of the same precision. See :doc:`/explanations/precision`.
         theta: The rotation angle for the tunneling interaction.
         phi: The phase angle for the number-number interaction.
         target_orbs: The orbitals (p, q) to interact.
@@ -554,15 +546,14 @@ def apply_fsim_gate(
               :const:`ffsim.Spin.ALPHA_AND_BETA` (this is the default value).
         copy: Whether to copy the vector before operating on it.
 
-            - If `copy=True` then this function always returns a newly allocated
+            - If ``copy=True`` then this function always returns a newly allocated
               vector and the original vector is left untouched.
-            - If `copy=False` then this function may still return a newly allocated
+            - If ``copy=False`` then this function may still return a newly allocated
               vector, but the original vector may have its data overwritten.
               It is also possible that the original vector is returned,
               modified in-place.
     """
-    if copy:
-        vec = vec.copy()
+    vec = as_complex_state_vector(vec, copy=copy)
     vec = apply_tunneling_interaction(
         vec, -theta, target_orbs, norb=norb, nelec=nelec, spin=spin, copy=False
     )
@@ -602,7 +593,9 @@ def apply_fswap_gate(
         \end{pmatrix}
 
     Args:
-        vec: The state vector to be transformed. 
+        vec: The state vector to be transformed. A ``complex64`` or ``complex128``
+            vector keeps its data type, and a real vector is promoted to the complex
+            data type of the same precision. See :doc:`/explanations/precision`.
         target_orbs: The orbitals (p, q) to swap.
         norb: The number of spatial orbitals.
         nelec: Either a single integer representing the number of fermions for a
@@ -611,15 +604,14 @@ def apply_fswap_gate(
         spin: Choice of spin sector(s) to act on.
         copy: Whether to copy the vector before operating on it.
 
-            - If `copy=True` then this function always returns a newly allocated
+            - If ``copy=True`` then this function always returns a newly allocated
                 vector and the original vector is left untouched.
-            - If `copy=False` then this function may still return a newly allocated
+            - If ``copy=False`` then this function may still return a newly allocated
                 vector, but the original vector may have its data overwritten.
                 It is also possible that the original vector is returned,
                 modified in-place.
     """
-    if copy:
-        vec = vec.copy()
+    vec = as_complex_state_vector(vec, copy=copy)
     mat = np.eye(norb, dtype=complex)
     mat[np.ix_(target_orbs, target_orbs)] = [[0, 1], [1, 0]]
     if isinstance(nelec, int):

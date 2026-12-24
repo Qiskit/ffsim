@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -20,7 +22,7 @@ import numpy as np
 import scipy.linalg
 from pyscf.fci.spin_op import contract_ss
 
-from ffsim.dimensions import dim
+from ffsim.serialization import _register_serializable
 from ffsim.states.bitstring import (
     BitstringType,
     addresses_to_strings,
@@ -28,35 +30,25 @@ from ffsim.states.bitstring import (
     restrict_bitstrings,
     strings_to_addresses,
 )
+from ffsim.states.dimensions import dim
 
 
+@_register_serializable(name="ffsim.StateVector")
 @dataclass
 class StateVector:
-    """A state vector in the FCI representation.
-
-    Attributes:
-        vec: Array of state vector coefficients.
-        norb: The number of spatial orbitals.
-        nelec: Either a single integer representing the number of fermions for a
-            spinless system, or a pair of integers storing the numbers of spin alpha
-            and spin beta fermions.
-    """
+    """A state vector in the FCI representation."""
 
     vec: np.ndarray
+    """Array of state vector coefficients."""
     norb: int
+    """The number of spatial orbitals."""
     nelec: int | tuple[int, int]
+    """Either a single integer representing the number of fermions for a spinless
+    system, or a pair of integers storing the numbers of spin alpha and spin beta
+    fermions."""
 
     def __array__(self, dtype=None, copy=None):
-        # TODO in Numpy 2.0 this can be simplified to
-        # return np.array(self.vec, dtype=dtype, copy=copy)
-        if copy:
-            if dtype is None:
-                return self.vec.copy()
-            else:
-                return self.vec.astype(dtype, copy=True)
-        if dtype is None:
-            return self.vec
-        return self.vec.astype(dtype, copy=False)
+        return np.array(self.vec, dtype=dtype, copy=copy)
 
 
 # source: pyscf.fci.spin_op.spin_square0
@@ -91,7 +83,7 @@ def sample_state_vector(
             spinless system, or a pair of integers storing the numbers of spin alpha
             and spin beta fermions.
         orbs: The spin-orbitals to sample.
-            In the spinless case (when `nelec` is an integer), this is a list of
+            In the spinless case (when ``nelec`` is an integer), this is a list of
             integers ranging from ``0`` to ``norb``.
             In the spinful case, this is a pair of lists of such integers, with the
             first list storing the spin-alpha orbitals and the second list storing
@@ -104,13 +96,14 @@ def sample_state_vector(
             that is, the alpha string appears on the right.
             If False, then two lists are returned, ``(strings_a, strings_b)``. Note that
             the list of alpha strings appears first, that is, on the left.
-            In the spinless case (when `nelec` is an integer), this argument is ignored.
+            In the spinless case (when ``nelec`` is an integer), this argument is
+            ignored.
         bitstring_type: The desired type of bitstring output.
         seed: A seed to initialize the pseudorandom number generator.
             Should be a valid input to ``np.random.default_rng``.
 
     Returns:
-        The sampled bitstrings, as a list of strings of length `shots`.
+        The sampled bitstrings, as a list of strings of length ``shots``.
 
     Raises:
         TypeError: When passing vec as a Numpy array, norb and nelec must be specified.
@@ -203,10 +196,11 @@ def canonicalize_vec_norb_nelec(
 
     Args:
         vec: The state vector.
-        norb: The number of spatial orbitals, or None if `vec` is a StateVector.
+        norb: The number of spatial orbitals, or None if ``vec`` is a StateVector.
         nelec: Either a single integer representing the number of fermions for a
             spinless system, or a pair of integers storing the numbers of spin alpha
-            and spin beta fermions. If `vec` is a StateVector then this should be None.
+            and spin beta fermions. If ``vec`` is a StateVector then this should be
+            None.
 
     Returns:
         The state vector as a Numpy array, the number of spatial orbitals, and the

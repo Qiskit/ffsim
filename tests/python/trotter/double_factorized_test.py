@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -12,22 +14,26 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 import scipy.sparse.linalg
 
 import ffsim
 
+RNG = np.random.default_rng(256083884829997644626386028495570122274)
+
 
 @pytest.mark.parametrize(
     "norb, nelec, time, n_steps, order, z_representation, atol",
     [
-        (3, (1, 1), 0.1, 20, 0, False, 1e-2),
-        (3, (1, 1), 0.1, 10, 1, True, 3e-3),
-        (4, (2, 1), 0.1, 1, 2, False, 3e-3),
-        (4, (1, 2), 0.1, 3, 2, True, 3e-3),
-        (4, (2, 2), 0.1, 4, 1, False, 4e-3),
-        (5, (3, 2), 0.1, 10, 1, True, 3e-3),
+        (3, (1, 1), 0.4, 40, 0, False, 1e-2),
+        (3, (1, 1), 0.4, 10, 1, True, 3e-3),
+        (4, (2, 1), 0.2, 5, 2, False, 3e-3),
+        (4, (1, 2), 0.3, 3, 2, True, 3e-3),
+        (4, (2, 2), 0.2, 10, 1, False, 4e-3),
+        (5, (3, 2), 0.2, 10, 1, True, 3e-3),
     ],
 )
 def test_random(
@@ -40,18 +46,16 @@ def test_random(
     atol: float,
 ):
     """Test random Hamiltonian."""
-    rng = np.random.default_rng(2488)
-
     # generate random Hamiltonian
     dim = ffsim.dim(norb, nelec)
     hamiltonian = ffsim.random.random_double_factorized_hamiltonian(
-        norb, rank=norb, z_representation=z_representation, seed=rng
+        norb, rank=norb, z_representation=z_representation, seed=RNG
     )
     linop = ffsim.linear_operator(hamiltonian, norb=norb, nelec=nelec)
 
     # generate initial state
     dim = ffsim.dim(norb, nelec)
-    initial_state = ffsim.random.random_state_vector(dim, seed=rng)
+    initial_state = ffsim.random.random_state_vector(dim, seed=RNG)
     original_state = initial_state.copy()
 
     # compute exact state
@@ -81,3 +85,41 @@ def test_random(
     # check agreement
     np.testing.assert_allclose(np.linalg.norm(final_state), 1.0)
     np.testing.assert_allclose(final_state, exact_state, atol=atol)
+
+
+@pytest.mark.parametrize(
+    "matrix_dtype, double_dtype",
+    [(np.float32, np.float64), (np.complex64, np.complex128)],
+)
+@pytest.mark.parametrize("state_dtype", [np.complex64, np.complex128])
+def test_single_precision_parameters(matrix_dtype, double_dtype, state_dtype):
+    """Simulation agrees with explicitly promoted Hamiltonian parameters."""
+    norb, nelec = 4, (2, 1)
+    ham = ffsim.random.random_double_factorized_hamiltonian(
+        norb, rank=2, real=matrix_dtype == np.float32, seed=RNG
+    )
+    ham = replace(
+        ham,
+        one_body_tensor=ham.one_body_tensor.astype(matrix_dtype),
+        diag_coulomb_mats=ham.diag_coulomb_mats.astype(np.float32),
+        orbital_rotations=ham.orbital_rotations.astype(matrix_dtype),
+    )
+    double_ham = replace(
+        ham,
+        one_body_tensor=ham.one_body_tensor.astype(double_dtype),
+        diag_coulomb_mats=ham.diag_coulomb_mats.astype(np.float64),
+        orbital_rotations=ham.orbital_rotations.astype(double_dtype),
+    )
+    vec = ffsim.random.random_state_vector(
+        ffsim.dim(norb, nelec), seed=RNG, dtype=state_dtype
+    )
+
+    result = ffsim.simulate_trotter_double_factorized(
+        vec, ham, 100.0, norb=norb, nelec=nelec, n_steps=3, order=1
+    )
+    expected = ffsim.simulate_trotter_double_factorized(
+        vec, double_ham, 100.0, norb=norb, nelec=nelec, n_steps=3, order=1
+    )
+
+    assert result.dtype == state_dtype
+    np.testing.assert_allclose(result, expected, rtol=0, atol=1e-12)

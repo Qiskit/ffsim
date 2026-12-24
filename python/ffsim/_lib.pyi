@@ -1,3 +1,15 @@
+# This code is a Qiskit project.
+#
+# (C) Copyright IBM 2026.
+#
+# This code is licensed under the Apache License, Version 2.0. You may
+# obtain a copy of this license in the LICENSE file in the root directory
+# of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
+#
+# Any modifications or derivative works of this code must retain this
+# copyright notice, and modified files need to carry a notice indicating
+# that they have been altered from the originals.
+
 from collections.abc import Iterator, MutableMapping
 
 import numpy as np
@@ -7,11 +19,11 @@ class FermionOperator(MutableMapping[tuple[tuple[bool, bool, int], ...], complex
         self, coeffs: dict[tuple[tuple[bool, bool, int], ...], complex]
     ) -> None: ...
     def adjoint(self) -> "FermionOperator": ...
-    def normal_ordered(self) -> "FermionOperator": ...
+    def normal_ordered(self, group_by_spin: bool = ...) -> "FermionOperator": ...
     def conserves_particle_number(self) -> bool: ...
     def conserves_spin_z(self) -> bool: ...
     def many_body_order(self) -> int: ...
-    def simplify(self, tol: float = 1e-8) -> None: ...
+    def simplify(self, tol: float = ...) -> None: ...
     def copy(self) -> FermionOperator: ...
     def __getitem__(self, key: tuple[tuple[bool, bool, int], ...]) -> complex: ...
     def __setitem__(self, key: tuple[tuple[bool, bool, int], ...], complex) -> None: ...
@@ -34,11 +46,20 @@ class FermionOperator(MutableMapping[tuple[tuple[bool, bool, int], ...], complex
     def __pow__(self, other: int) -> FermionOperator: ...
 
 def apply_phase_shift_in_place(
-    vec: np.ndarray, phase: complex, indices: np.ndarray
+    vec: np.ndarray,
+    phase: complex,
+    row_indices: np.ndarray | None = None,
+    col_indices: np.ndarray | None = None,
 ) -> None: ...
 def apply_givens_rotation_in_place(
     vec: np.ndarray, c: float, s: complex, slice1: np.ndarray, slice2: np.ndarray
 ) -> None: ...
+def givens_decomposition(
+    mat: np.ndarray, tol: float = ...
+) -> tuple[list[tuple[float, complex, int, int]], np.ndarray]: ...
+def givens_decomposition_slater(
+    orbital_coeffs: np.ndarray, tol: float = ...
+) -> list[tuple[float, complex, int, int]]: ...
 def apply_num_op_sum_evolution_in_place(
     vec: np.ndarray,
     phases: np.ndarray,
@@ -90,6 +111,27 @@ def contract_num_op_sum_spin_into_buffer(
     coeffs: np.ndarray,
     occupations: np.ndarray,
     out: np.ndarray,
+) -> None: ...
+def contract_fermion_operator_into_buffer(
+    vec: np.ndarray,
+    scalar_coeffs: np.ndarray,
+    alpha_only_src: np.ndarray,
+    alpha_only_dst: np.ndarray,
+    alpha_only_scale: np.ndarray,
+    beta_only_src: np.ndarray,
+    beta_only_dst: np.ndarray,
+    beta_only_scale: np.ndarray,
+    mixed_coeffs: np.ndarray,
+    mixed_alpha_indptr: np.ndarray,
+    mixed_alpha_src: np.ndarray,
+    mixed_alpha_dst: np.ndarray,
+    mixed_alpha_phase: np.ndarray,
+    mixed_beta_indptr: np.ndarray,
+    mixed_beta_src: np.ndarray,
+    mixed_beta_dst: np.ndarray,
+    mixed_beta_phase: np.ndarray,
+    out: np.ndarray,
+    reverse: bool,
 ) -> None: ...
 def jordan_wigner_qiskit(
     op: FermionOperator, norb: int, tol: float = ...

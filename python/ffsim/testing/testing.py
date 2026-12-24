@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -13,63 +15,144 @@
 from __future__ import annotations
 
 import itertools
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable
 from typing import cast, overload
 
 import numpy as np
 
 from ffsim.linalg import match_global_phase
-from ffsim.spin import Spin
+from ffsim.states.spin import Spin
+
+_NORB_NELEC_CASES: list[tuple[int, tuple[int, int]]] = [
+    (0, (0, 0)),
+    (1, (0, 0)),
+    (1, (1, 0)),
+    (1, (0, 1)),
+    (1, (1, 1)),
+    (2, (1, 1)),
+    (2, (2, 2)),
+    (3, (2, 1)),
+    (3, (1, 2)),
+    (4, (3, 2)),
+]
+
+_NORB_NOCC_CASES: list[tuple[int, int]] = [
+    (0, 0),
+    (1, 0),
+    (1, 1),
+    (2, 1),
+    (2, 2),
+    (3, 1),
+    (3, 2),
+    (4, 2),
+]
 
 
 def generate_norb_nelec_spin(
-    norb_range: Iterable[int],
-) -> Iterator[tuple[int, tuple[int, int], Spin]]:
-    """Generate (`norb`, `nelec`, `spin`) tuples for testing.
+    *,
+    exhaustive: bool = True,
+    norb_range: Iterable[int] | None = None,
+    include_norb_zero: bool = True,
+) -> list[tuple[int, tuple[int, int], Spin]]:
+    """Generate (``norb``, ``nelec``, ``spin``) tuples for testing.
 
-    Given a range of choices for `norb`, generates all possible
-    (`norb`, `nelec`, `spin`) triplets.
+    Args:
+        exhaustive: If True, generates all possible (``norb``, ``nelec``, ``spin``)
+            triplets for each ``norb`` in ``norb_range``. If False, returns a small
+            representative set covering edge cases, ignoring ``norb_range``.
+        norb_range: Range of choices for ``norb``. Required when ``exhaustive=True``.
+        include_norb_zero: Whether to include the case ``norb=0``. Default: True.
     """
-    for norb in norb_range:
-        for nelec in itertools.product(range(norb + 1), repeat=2):
-            for spin in Spin.__members__.values():
-                yield norb, cast(tuple[int, int], nelec), spin
+    if exhaustive:
+        if norb_range is None:
+            raise ValueError("norb_range must be specified when exhaustive=True.")
+        return [
+            (norb, cast(tuple[int, int], nelec), spin)
+            for norb in norb_range
+            if norb != 0 or include_norb_zero
+            for nelec in itertools.product(range(norb + 1), repeat=2)
+            for spin in Spin.__members__.values()
+        ]
+    return [
+        (norb, nelec, spin)
+        for norb, nelec in _NORB_NELEC_CASES
+        if norb != 0 or include_norb_zero
+        for spin in Spin.__members__.values()
+    ]
 
 
 def generate_norb_nelec(
-    norb_range: Iterable[int],
-) -> Iterator[tuple[int, tuple[int, int]]]:
-    """Generate (`norb`, `nelec`) tuples for testing.
+    *,
+    exhaustive: bool = True,
+    norb_range: Iterable[int] | None = None,
+    include_norb_zero: bool = True,
+) -> list[tuple[int, tuple[int, int]]]:
+    """Generate (``norb``, ``nelec``) tuples for testing.
 
-    Given a range of choices for `norb`, generates all possible (`norb`, `nelec`) pairs.
+    Args:
+        exhaustive: If True, generates all possible (``norb``, ``nelec``) pairs for
+            each ``norb`` in ``norb_range``. If False, returns a small representative
+            set covering edge cases, ignoring ``norb_range``.
+        norb_range: Range of choices for ``norb``. Required when ``exhaustive=True``.
+        include_norb_zero: Whether to include the case ``norb=0``. Default: True.
     """
-    for norb in norb_range:
-        for nelec in itertools.product(range(norb + 1), repeat=2):
-            yield norb, cast(tuple[int, int], nelec)
+    if exhaustive:
+        if norb_range is None:
+            raise ValueError("norb_range must be specified when exhaustive=True.")
+        return [
+            (norb, cast(tuple[int, int], nelec))
+            for norb in norb_range
+            if norb != 0 or include_norb_zero
+            for nelec in itertools.product(range(norb + 1), repeat=2)
+        ]
+    return [
+        (norb, nelec)
+        for norb, nelec in _NORB_NELEC_CASES
+        if norb != 0 or include_norb_zero
+    ]
 
 
 def generate_norb_nocc(
-    norb_range: Iterable[int],
-) -> Iterator[tuple[int, int]]:
-    """Generate (`norb`, `nocc`) tuples for testing.
+    *,
+    exhaustive: bool = True,
+    norb_range: Iterable[int] | None = None,
+    include_norb_zero: bool = True,
+) -> list[tuple[int, int]]:
+    """Generate (``norb``, ``nocc``) tuples for testing.
 
-    Given a range of choices for `norb`, generates all possible (`norb`, `nocc`) pairs.
-    `nocc` refers to the occupation of a single spin species, so it ranges from 0 to
-    `norb`.
+    ``nocc`` refers to the occupation of a single spin species, so it ranges from
+    0 to ``norb``.
+
+    Args:
+        exhaustive: If True, generates all possible (``norb``, ``nocc``) pairs for
+            each ``norb`` in ``norb_range``. If False, returns a small representative
+            set covering edge cases, ignoring ``norb_range``.
+        norb_range: Range of choices for ``norb``. Required when ``exhaustive=True``.
+        include_norb_zero: Whether to include the case ``norb=0``. Default: True.
     """
-    for norb in norb_range:
-        for nocc in range(norb + 1):
-            yield norb, nocc
+    if exhaustive:
+        if norb_range is None:
+            raise ValueError("norb_range must be specified when exhaustive=True.")
+        return [
+            (norb, nocc)
+            for norb in norb_range
+            if norb != 0 or include_norb_zero
+            for nocc in range(norb + 1)
+        ]
+    return [
+        (norb, nocc)
+        for norb, nocc in _NORB_NOCC_CASES
+        if norb != 0 or include_norb_zero
+    ]
 
 
-def generate_norb_spin(norb_range: Iterable[int]) -> Iterator[tuple[int, Spin]]:
-    """Generate (`norb`, `spin`) tuples for testing.
+def generate_norb_spin(norb_range: Iterable[int]) -> list[tuple[int, Spin]]:
+    """Generate (``norb``, ``spin``) tuples for testing.
 
-    Given a range of choices for `norb`, generates all possible (`norb`, `spin`) pairs.
+    Given a range of choices for ``norb``, generates all possible (``norb``, ``spin``)
+    pairs.
     """
-    for norb in norb_range:
-        for spin in Spin.__members__.values():
-            yield norb, spin
+    return [(norb, spin) for norb in norb_range for spin in Spin.__members__.values()]
 
 
 def random_nelec(norb: int, *, seed=None) -> tuple[int, int]:

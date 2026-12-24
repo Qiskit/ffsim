@@ -1,13 +1,21 @@
 # Developer guide
 
-The instructions on this page won't work natively on Windows. For ffsim development on Windows, we recommend using [Windows Subsystem for Linux (WSL)](https://learn.microsoft.com/en-us/windows/wsl/) and doing development within the WSL.
+## AI policy
+
+You can use generative AI tools like large language models (LLMs) to contribute to ffsim, subject to the following rules:
+
+- You must understand and be able to explain the code you submit.
+- You must disclose if you made significant use of AI to create your pull request.
+- You must not use AI to automatically submit issues, pull requests, or comments. All interactions with developers must be driven by a human.
+
+We will reject pull requests and close issues that we deem to be AI slop.
 
 ## Setup
 
 To set up ffsim for development, install it from source in editable mode along with the development requirements:
 
 ```bash
-pip install -e ".[dev]"
+pip install -e . --group dev
 ```
 
 To install the git pre-commit hooks, run
@@ -47,19 +55,17 @@ tox run -e <environment name>
 
 substituting `<environment name>` with the name of the tox environment for the check. The following environments are available:
 
-- `py310`, `py311`, `py312`, `py313`, `py314`: Run tests for a specific Python version
+- `test-3.11`, `test-3.12`, `test-3.13`, `test-3.14`: Run tests for a specific Python version
 - `coverage`: Code coverage
 - `type`: Type check
 - `lint`: Lint check
 - `format`: Format check
+- `spell`: Spell check
 - `docs`: Build documentation
 
 ## Run code checks directly
 
-Running the code checks directly using the corresponding software tool can be useful and allows you to:
-
-- Automatically fix lint and formatting errors.
-- Build the documentation without deleting cached files.
+Running the code checks directly using the corresponding software tool gives you more flexibility and allows you to automatically fix lint and formatting errors.
 
 ### Run tests
 
@@ -76,23 +82,30 @@ mypy
 ### Fix lint errors
 
 ```bash
-ruff check --fix
+ruff check --fix  # for Python code
+cargo clippy --all --fix -- -D warnings  # for Rust code
 ```
 
 ### Fix formatting errors
 
 ```bash
-ruff format
+ruff format  # for Python code
+cargo fmt --all  # for Rust code
+```
+
+### Run spell check
+
+```bash
+typos
 ```
 
 ### Build documentation
 
 ```bash
+python docs/generate_api_docs.py
 sphinx-build -b html -W docs/ docs/_build/html
 ```
 
 ## View locally built documentation
 
-After building the docs using either the [tox command](#run-code-checks-using-tox) or the [sphinx command](#build-documentation), open the file `docs/_build/html/index.html` in your web browser. For rapid iterations, the sphinx command is preferred because it retains cached files.
-Building the documentation can consume significant CPU because the tutorial notebooks are executed.
-The tox command deletes cached files so it will execute all the notebooks every time, while the sphinx command only executes notebooks if they were modified from the previous run.
+After building the documentation, open the file `docs/_build/html/index.html` in your web browser.

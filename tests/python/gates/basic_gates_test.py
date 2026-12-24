@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -20,6 +22,9 @@ import pytest
 import scipy.sparse.linalg
 
 import ffsim
+from ffsim._lib import apply_phase_shift_in_place
+
+RNG = np.random.default_rng(122876587820755543368795580021809321038)
 
 
 def assert_has_two_orbital_matrix(
@@ -119,7 +124,6 @@ def assert_has_two_orbital_matrix_spinless(
 @pytest.mark.parametrize("norb, spin", ffsim.testing.generate_norb_spin(range(4)))
 def test_apply_givens_rotation_matrix_spinful(norb: int, spin: ffsim.Spin):
     """Test Givens rotation matrix."""
-    rng = np.random.default_rng()
 
     def mat(theta: float, phi: float) -> np.ndarray:
         c = np.cos(theta)
@@ -130,8 +134,8 @@ def test_apply_givens_rotation_matrix_spinful(norb: int, spin: ffsim.Spin):
     phase_11 = 1
 
     for _ in range(3):
-        theta = rng.uniform(-10, 10)
-        phi = rng.uniform(-10, 10)
+        theta = RNG.uniform(-10, 10)
+        phi = RNG.uniform(-10, 10)
         for i, j in itertools.combinations(range(norb), 2):
             for target_orbs in [(i, j), (j, i)]:
                 assert_has_two_orbital_matrix(
@@ -156,7 +160,6 @@ def test_apply_givens_rotation_matrix_spinful(norb: int, spin: ffsim.Spin):
 @pytest.mark.parametrize("norb", range(4))
 def test_apply_givens_rotation_matrix_spinless(norb: int):
     """Test Givens rotation matrix, spinless."""
-    rng = np.random.default_rng()
 
     def mat(theta: float, phi: float) -> np.ndarray:
         c = np.cos(theta)
@@ -167,8 +170,8 @@ def test_apply_givens_rotation_matrix_spinless(norb: int):
     phase_11 = 1
 
     for _ in range(3):
-        theta = rng.uniform(-10, 10)
-        phi = rng.uniform(-10, 10)
+        theta = RNG.uniform(-10, 10)
+        phi = RNG.uniform(-10, 10)
         for i, j in itertools.combinations(range(norb), 2):
             for target_orbs in [(i, j), (j, i)]:
                 assert_has_two_orbital_matrix_spinless(
@@ -192,10 +195,9 @@ def test_apply_givens_rotation_definition():
     """Test definition of complex Givens in terms of real Givens and phases."""
     norb = 5
     nelec = (3, 2)
-    rng = np.random.default_rng()
-    theta = rng.uniform(-10, 10)
-    phi = rng.uniform(-10, 10)
-    vec = ffsim.random.random_state_vector(ffsim.dim(norb, nelec), seed=rng)
+    theta = RNG.uniform(-10, 10)
+    phi = RNG.uniform(-10, 10)
+    vec = ffsim.random.random_state_vector(ffsim.dim(norb, nelec), seed=RNG)
 
     # apply complex givens rotation
     result = ffsim.apply_givens_rotation(
@@ -219,7 +221,6 @@ def test_apply_givens_rotation_definition():
 @pytest.mark.parametrize("norb, spin", ffsim.testing.generate_norb_spin(range(4)))
 def test_apply_tunneling_interaction_matrix_spinful(norb: int, spin: ffsim.Spin):
     """Test tunneling interaction matrix."""
-    rng = np.random.default_rng()
 
     def mat(theta: float) -> np.ndarray:
         c = np.cos(theta)
@@ -230,7 +231,7 @@ def test_apply_tunneling_interaction_matrix_spinful(norb: int, spin: ffsim.Spin)
     phase_11 = 1
 
     for _ in range(3):
-        theta = rng.uniform(-10, 10)
+        theta = RNG.uniform(-10, 10)
         for i, j in itertools.combinations(range(norb), 2):
             for target_orbs in [(i, j), (j, i)]:
                 assert_has_two_orbital_matrix(
@@ -254,7 +255,6 @@ def test_apply_tunneling_interaction_matrix_spinful(norb: int, spin: ffsim.Spin)
 @pytest.mark.parametrize("norb", range(4))
 def test_apply_tunneling_interaction_matrix_spinless(norb: int):
     """Test tunneling interaction matrix."""
-    rng = np.random.default_rng()
 
     def mat(theta: float) -> np.ndarray:
         c = np.cos(theta)
@@ -265,7 +265,7 @@ def test_apply_tunneling_interaction_matrix_spinless(norb: int):
     phase_11 = 1
 
     for _ in range(3):
-        theta = rng.uniform(-10, 10)
+        theta = RNG.uniform(-10, 10)
         for i, j in itertools.combinations(range(norb), 2):
             for target_orbs in [(i, j), (j, i)]:
                 assert_has_two_orbital_matrix_spinless(
@@ -285,16 +285,15 @@ def test_apply_tunneling_interaction_matrix_spinless(norb: int):
 
 
 @pytest.mark.parametrize(
-    "norb, nelec, spin", ffsim.testing.generate_norb_nelec_spin(range(4))
+    "norb, nelec, spin", ffsim.testing.generate_norb_nelec_spin(exhaustive=False)
 )
 def test_apply_num_interaction_spinful(
     norb: int, nelec: tuple[int, int], spin: ffsim.Spin
 ):
     """Test applying number interaction."""
-    rng = np.random.default_rng()
     dim = ffsim.dim(norb, nelec)
-    vec = np.array(ffsim.random.random_state_vector(dim, seed=rng))
-    theta = rng.uniform(-10, 10)
+    vec = np.array(ffsim.random.random_state_vector(dim, seed=RNG))
+    theta = RNG.uniform(-10, 10)
     for target_orb in range(norb):
         result = ffsim.apply_num_interaction(
             vec, theta, target_orb, norb=norb, nelec=nelec, spin=spin
@@ -305,13 +304,14 @@ def test_apply_num_interaction_spinful(
         np.testing.assert_allclose(result, expected)
 
 
-@pytest.mark.parametrize("norb, nelec", ffsim.testing.generate_norb_nocc(range(4)))
+@pytest.mark.parametrize(
+    "norb, nelec", ffsim.testing.generate_norb_nocc(exhaustive=False)
+)
 def test_apply_num_interaction_spinless(norb: int, nelec: int):
     """Test applying number interaction, spinless."""
-    rng = np.random.default_rng()
     dim = ffsim.dim(norb, nelec)
-    vec = np.array(ffsim.random.random_state_vector(dim, seed=rng))
-    theta = rng.uniform(-10, 10)
+    vec = np.array(ffsim.random.random_state_vector(dim, seed=RNG))
+    theta = RNG.uniform(-10, 10)
     for target_orb in range(norb):
         result = ffsim.apply_num_interaction(
             vec, theta, target_orb, norb=norb, nelec=nelec
@@ -323,16 +323,15 @@ def test_apply_num_interaction_spinless(norb: int, nelec: int):
 
 
 @pytest.mark.parametrize(
-    "norb, nelec, spin", ffsim.testing.generate_norb_nelec_spin(range(4))
+    "norb, nelec, spin", ffsim.testing.generate_norb_nelec_spin(exhaustive=False)
 )
 def test_apply_num_num_interaction_spinful(
     norb: int, nelec: tuple[int, int], spin: ffsim.Spin
 ):
     """Test applying number-number interaction."""
-    rng = np.random.default_rng()
     dim = ffsim.dim(norb, nelec)
-    vec = np.array(ffsim.random.random_state_vector(dim, seed=rng))
-    theta = rng.uniform(-10, 10)
+    vec = np.array(ffsim.random.random_state_vector(dim, seed=RNG))
+    theta = RNG.uniform(-10, 10)
     for i, j in itertools.combinations(range(norb), 2):
         for m, n in [(i, j), (j, i)]:
             result = ffsim.apply_num_num_interaction(
@@ -355,13 +354,14 @@ def test_apply_num_num_interaction_spinful(
             np.testing.assert_allclose(result, expected)
 
 
-@pytest.mark.parametrize("norb, nelec", ffsim.testing.generate_norb_nocc(range(4)))
+@pytest.mark.parametrize(
+    "norb, nelec", ffsim.testing.generate_norb_nocc(exhaustive=False)
+)
 def test_apply_num_num_interaction_spinless(norb: int, nelec: int):
     """Test applying number-number interaction, spinless."""
-    rng = np.random.default_rng()
     dim = ffsim.dim(norb, nelec)
-    vec = np.array(ffsim.random.random_state_vector(dim, seed=rng))
-    theta = rng.uniform(-10, 10)
+    vec = np.array(ffsim.random.random_state_vector(dim, seed=RNG))
+    theta = RNG.uniform(-10, 10)
     for i, j in itertools.combinations(range(norb), 2):
         for m, n in [(i, j), (j, i)]:
             result = ffsim.apply_num_num_interaction(
@@ -379,14 +379,15 @@ def test_apply_num_num_interaction_spinless(norb: int, nelec: int):
             np.testing.assert_allclose(result, expected)
 
 
-@pytest.mark.parametrize("norb, nelec", ffsim.testing.generate_norb_nelec(range(4)))
+@pytest.mark.parametrize(
+    "norb, nelec", ffsim.testing.generate_norb_nelec(exhaustive=False)
+)
 def test_apply_num_num_interaction_eigenvalues(norb: int, nelec: tuple[int, int]):
     """Test eigenvalues of number-number interaction."""
-    rng = np.random.default_rng()
     occupied_orbitals = ffsim.testing.random_occupied_orbitals(norb, nelec)
     vec = ffsim.slater_determinant(norb, occupied_orbitals)
 
-    theta = rng.uniform(-10, 10)
+    theta = RNG.uniform(-10, 10)
     for i, j in itertools.combinations(range(norb), 2):
         for target_orbs in [(i, j), (j, i)]:
             result = ffsim.apply_num_num_interaction(
@@ -404,13 +405,14 @@ def test_apply_num_num_interaction_eigenvalues(norb: int, nelec: tuple[int, int]
             np.testing.assert_allclose(result, expected)
 
 
-@pytest.mark.parametrize("norb, nelec", ffsim.testing.generate_norb_nelec(range(4)))
+@pytest.mark.parametrize(
+    "norb, nelec", ffsim.testing.generate_norb_nelec(exhaustive=False)
+)
 def test_apply_on_site_interaction(norb: int, nelec: tuple[int, int]):
     """Test applying on-site number-number interaction."""
     dim = ffsim.dim(norb, nelec)
-    rng = np.random.default_rng()
-    vec = np.array(ffsim.random.random_state_vector(dim, seed=rng))
-    theta = rng.uniform(-10, 10)
+    vec = np.array(ffsim.random.random_state_vector(dim, seed=RNG))
+    theta = RNG.uniform(-10, 10)
     for i in range(norb):
         result = ffsim.apply_on_site_interaction(vec, theta, i, norb=norb, nelec=nelec)
         generator = ffsim.FermionOperator(
@@ -428,14 +430,15 @@ def test_apply_on_site_interaction(norb: int, nelec: tuple[int, int]):
         np.testing.assert_allclose(result, expected)
 
 
-@pytest.mark.parametrize("norb, nelec", ffsim.testing.generate_norb_nelec(range(4)))
+@pytest.mark.parametrize(
+    "norb, nelec", ffsim.testing.generate_norb_nelec(exhaustive=False)
+)
 def test_apply_num_op_prod(norb: int, nelec: tuple[int, int]):
     """Test applying number operator product interaction."""
-    rng = np.random.default_rng()
     occupied_orbitals = ffsim.testing.random_occupied_orbitals(norb, nelec)
     vec = ffsim.slater_determinant(norb, occupied_orbitals)
 
-    theta = rng.uniform(-10, 10)
+    theta = RNG.uniform(-10, 10)
     for i, j in itertools.combinations_with_replacement(range(norb), 2):
         for spin_i, spin_j in itertools.product(range(2), repeat=2):
             target_orbs: tuple[set[int], set[int]] = (set(), set())
@@ -457,10 +460,104 @@ def test_apply_num_op_prod(norb: int, nelec: tuple[int, int]):
             np.testing.assert_allclose(result, expected)
 
 
+@pytest.mark.parametrize(
+    "norb, nelec", ffsim.testing.generate_norb_nelec(exhaustive=False)
+)
+def test_apply_num_op_prod_random_state(norb: int, nelec: tuple[int, int]):
+    """Test number operator product interaction on a random state."""
+    dim = ffsim.dim(norb, nelec)
+    vec = ffsim.random.random_state_vector(dim, seed=RNG)
+    strings_a, strings_b = map(
+        np.asarray,
+        ffsim.addresses_to_strings(
+            range(dim), norb=norb, nelec=nelec, concatenate=False
+        ),
+    )
+    theta = RNG.uniform(-10, 10)
+    # Target sets may be empty on either side, and may contain more orbitals
+    # than there are electrons of that spin
+    for n_a, n_b in itertools.product(range(min(norb, 3) + 1), repeat=2):
+        alpha_orbs = list(RNG.choice(norb, size=n_a, replace=False))
+        beta_orbs = list(RNG.choice(norb, size=n_b, replace=False))
+        mask_a = sum(1 << int(i) for i in alpha_orbs)
+        mask_b = sum(1 << int(i) for i in beta_orbs)
+        selected = ((strings_a & mask_a) == mask_a) & ((strings_b & mask_b) == mask_b)
+        expected = np.where(selected, np.exp(1j * theta), 1) * vec
+        original = vec.copy()
+        result = ffsim.apply_num_op_prod_interaction(
+            vec, theta, target_orbs=(alpha_orbs, beta_orbs), norb=norb, nelec=nelec
+        )
+        np.testing.assert_allclose(result, expected)
+        np.testing.assert_array_equal(vec, original)
+
+
+def test_apply_num_op_prod_strided_in_place():
+    """Test number operator product interaction in-place on a strided vector."""
+    norb = 4
+    nelec = (2, 2)
+    dim = ffsim.dim(norb, nelec)
+    buf = ffsim.random.random_state_vector(2 * dim, seed=RNG)
+    # The reshaped view of a strided vector is not C-contiguous
+    vec = buf[::2]
+    theta = RNG.uniform(-10, 10)
+    target_orbs = ([0], [1])
+    expected = ffsim.apply_num_op_prod_interaction(
+        vec.copy(), theta, target_orbs=target_orbs, norb=norb, nelec=nelec
+    )
+    result = ffsim.apply_num_op_prod_interaction(
+        vec, theta, target_orbs=target_orbs, norb=norb, nelec=nelec, copy=False
+    )
+    np.testing.assert_allclose(result, expected)
+    np.testing.assert_allclose(vec, expected)
+
+
+@pytest.mark.parametrize("shape", [(1000, 400), (100_000, 1), (1, 100_000), (7, 5)])
+@pytest.mark.parametrize("layout", ["C", "F", "strided"])
+@pytest.mark.parametrize("dtype", [np.complex128, np.complex64])
+def test_apply_phase_shift_in_place(shape: tuple[int, int], layout: str, dtype):
+    """Test phase shift kernel on a submatrix."""
+    n_rows, n_cols = shape
+    # Large enough shapes reach the parallel code path, and the F-ordered and
+    # strided layouts reach the non-contiguous fallback
+    for row_sel, col_sel in itertools.product([None, "subset", "empty"], repeat=2):
+        if layout == "strided":
+            base = RNG.standard_normal((n_rows, 2 * n_cols)).astype(dtype)
+            mat = base[:, ::2]
+        else:
+            mat = RNG.standard_normal((n_rows, n_cols)).astype(dtype)
+            if layout == "F":
+                mat = np.asfortranarray(mat)
+        row_indices = _random_indices(n_rows, row_sel, sort=True)
+        col_indices = _random_indices(n_cols, col_sel, sort=False)
+        phase = np.exp(1j * RNG.uniform(-np.pi, np.pi))
+        expected = mat.copy()
+        if row_indices is not None and col_indices is not None:
+            expected[np.ix_(row_indices, col_indices)] *= phase
+        else:
+            rows = slice(None) if row_indices is None else row_indices
+            cols = slice(None) if col_indices is None else col_indices
+            expected[rows, cols] *= phase
+        apply_phase_shift_in_place(mat, phase, row_indices, col_indices)
+        assert mat.dtype == dtype
+        np.testing.assert_allclose(
+            mat, expected, rtol=1e-6 if dtype == np.complex64 else 1e-7
+        )
+
+
+def _random_indices(n: int, selection: str | None, sort: bool) -> np.ndarray | None:
+    if selection is None:
+        return None
+    if selection == "empty":
+        return np.array([], dtype=np.uintp)
+    indices = RNG.choice(n, size=max(1, n // 2), replace=False)
+    if sort:
+        indices.sort()
+    return indices.astype(np.uintp)
+
+
 @pytest.mark.parametrize("norb, spin", ffsim.testing.generate_norb_spin(range(4)))
 def test_apply_hop_gate_matrix_spinful(norb: int, spin: ffsim.Spin):
     """Test applying hop gate matrix."""
-    rng = np.random.default_rng()
 
     def mat(theta: float) -> np.ndarray:
         c = np.cos(theta)
@@ -471,7 +568,7 @@ def test_apply_hop_gate_matrix_spinful(norb: int, spin: ffsim.Spin):
     phase_11 = -1
 
     for _ in range(3):
-        theta = rng.uniform(-10, 10)
+        theta = RNG.uniform(-10, 10)
         for i, j in itertools.combinations(range(norb), 2):
             for target_orbs in [(i, j), (j, i)]:
                 assert_has_two_orbital_matrix(
@@ -495,7 +592,6 @@ def test_apply_hop_gate_matrix_spinful(norb: int, spin: ffsim.Spin):
 @pytest.mark.parametrize("norb", range(4))
 def test_apply_hop_gate_matrix_spinless(norb: int):
     """Test applying hop gate matrix, spinless."""
-    rng = np.random.default_rng()
 
     def mat(theta: float) -> np.ndarray:
         c = np.cos(theta)
@@ -506,7 +602,7 @@ def test_apply_hop_gate_matrix_spinless(norb: int):
     phase_11 = -1
 
     for _ in range(3):
-        theta = rng.uniform(-10, 10)
+        theta = RNG.uniform(-10, 10)
         for i, j in itertools.combinations(range(norb), 2):
             for target_orbs in [(i, j), (j, i)]:
                 assert_has_two_orbital_matrix_spinless(
@@ -528,7 +624,6 @@ def test_apply_hop_gate_matrix_spinless(norb: int):
 @pytest.mark.parametrize("norb, spin", ffsim.testing.generate_norb_spin(range(4)))
 def test_apply_fsim_gate_matrix_spinful(norb: int, spin: ffsim.Spin):
     """Test applying fSim gate matrix."""
-    rng = np.random.default_rng()
 
     def mat(theta: float) -> np.ndarray:
         c = np.cos(theta)
@@ -538,8 +633,8 @@ def test_apply_fsim_gate_matrix_spinful(norb: int, spin: ffsim.Spin):
     phase_00 = 1
 
     for _ in range(3):
-        theta = rng.uniform(-10, 10)
-        phi = rng.uniform(-10, 10)
+        theta = RNG.uniform(-10, 10)
+        phi = RNG.uniform(-10, 10)
         phase_11 = np.exp(-1j * phi)
         for i, j in itertools.combinations(range(norb), 2):
             for target_orbs in [(i, j), (j, i)]:
@@ -565,7 +660,6 @@ def test_apply_fsim_gate_matrix_spinful(norb: int, spin: ffsim.Spin):
 @pytest.mark.parametrize("norb", range(4))
 def test_apply_fsim_gate_matrix_spinless(norb: int):
     """Test applying fSim gate matrix, spinless."""
-    rng = np.random.default_rng()
 
     def mat(theta: float) -> np.ndarray:
         c = np.cos(theta)
@@ -575,8 +669,8 @@ def test_apply_fsim_gate_matrix_spinless(norb: int):
     phase_00 = 1
 
     for _ in range(3):
-        theta = rng.uniform(-10, 10)
-        phi = rng.uniform(-10, 10)
+        theta = RNG.uniform(-10, 10)
+        phi = RNG.uniform(-10, 10)
         phase_11 = np.exp(-1j * phi)
         for i, j in itertools.combinations(range(norb), 2):
             for target_orbs in [(i, j), (j, i)]:

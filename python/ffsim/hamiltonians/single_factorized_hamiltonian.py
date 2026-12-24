@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -18,23 +20,31 @@ from scipy.sparse.linalg import LinearOperator
 
 from ffsim import protocols
 from ffsim.contract.one_body import one_body_linop
-from ffsim.dimensions import dim
 from ffsim.hamiltonians.molecular_hamiltonian import MolecularHamiltonian
 from ffsim.linalg.double_factorized_decomposition import (
     _truncated_eigh,
     modified_cholesky,
 )
+from ffsim.operators import FermionOperator
+from ffsim.serialization import _register_serializable
+from ffsim.states.dimensions import dim
 
 
+@_register_serializable(name="ffsim.SingleFactorizedHamiltonian")
 @dataclasses.dataclass(frozen=True)
-class SingleFactorizedHamiltonian(protocols.SupportsLinearOperator):
+class SingleFactorizedHamiltonian(
+    protocols.SupportsApproximateEquality,
+    protocols.SupportsDiagonal,
+    protocols.SupportsFermionOperator,
+    protocols.SupportsLinearOperator,
+):
     r"""A Hamiltonian in the single-factorized representation.
 
     The single-factorized form of the molecular Hamiltonian is
 
     .. math::
 
-        H = \sum_{\sigma, pq} \kappa_{pq} a^\dagger_{\sigma, p} a_{\sigma, q}
+        H = \sum_{\substack{pq \\ \sigma}} \kappa_{pq} a^\dagger_{p\sigma} a_{q\sigma}
         + \frac12 \sum_{t=1}^L \left(\mathcal{M}^{(t)}\right)^2
         + \text{constant}'.
 
@@ -43,20 +53,19 @@ class SingleFactorizedHamiltonian(protocols.SupportsLinearOperator):
     .. math::
 
         \mathcal{M}^{(t)} =
-        \sum_{\sigma, pq} M^{(t)}_{pq} a^\dagger_{\sigma, p} a_{\sigma, q}
+        \sum_{\substack{pq \\ \sigma}} M^{(t)}_{pq} a^\dagger_{p\sigma} a_{q\sigma}
 
     where each :math:`M^{(t)}` is a Hermitian matrix.
 
-    Attributes:
-        one_body_tensor (np.ndarray): The one-body tensor :math:`\kappa`.
-        one_body_squares (np.ndarray): The one-body tensors :math:`M^{(t)}` whose
-            squares are summed in the Hamiltonian.
-        constant (float): The constant.
     """
 
     one_body_tensor: np.ndarray
+    r"""The one-body tensor :math:`\kappa`."""
     one_body_squares: np.ndarray
+    r"""The one-body tensors :math:`M^{(t)}` whose squares are summed in the
+    Hamiltonian."""
     constant: float = 0.0
+    """The constant."""
 
     @property
     def norb(self) -> int:
@@ -75,7 +84,7 @@ class SingleFactorizedHamiltonian(protocols.SupportsLinearOperator):
 
         The number of terms in the decomposition depends on the allowed
         error threshold. A larger error threshold leads to a smaller number of terms.
-        Furthermore, the `max_vecs` parameter specifies an optional upper bound
+        Furthermore, the ``max_vecs`` parameter specifies an optional upper bound
         on the number of terms.
 
         Note: Currently, only real-valued two-body tensors are supported.
@@ -127,6 +136,22 @@ class SingleFactorizedHamiltonian(protocols.SupportsLinearOperator):
             constant=hamiltonian.constant,
         )
 
+    def to_molecular_hamiltonian(self) -> MolecularHamiltonian:
+        """Convert the SingleFactorizedHamiltonian to a MolecularHamiltonian."""
+        two_body_tensor = np.einsum(
+            "tpq,trs->pqrs", self.one_body_squares, self.one_body_squares
+        )
+        # Squaring a one-body operator also produces a one-body term, which arises
+        # from normal-ordering the product of creation and annihilation operators.
+        one_body_tensor = self.one_body_tensor + 0.5 * np.einsum(
+            "tpr,trq->pq", self.one_body_squares, self.one_body_squares
+        )
+        return MolecularHamiltonian(
+            one_body_tensor=one_body_tensor,
+            two_body_tensor=two_body_tensor,
+            constant=self.constant,
+        )
+
     def _linear_operator_(
         self, norb: int, nelec: int | tuple[int, int]
     ) -> LinearOperator:
@@ -140,6 +165,7 @@ class SingleFactorizedHamiltonian(protocols.SupportsLinearOperator):
         ]
 
         def matvec(vec: np.ndarray):
+            vec = vec.astype(complex, copy=False)
             result = self.constant * vec
             result += one_body_tensor_linop @ vec
             for linop in one_body_square_linops:
@@ -149,6 +175,32 @@ class SingleFactorizedHamiltonian(protocols.SupportsLinearOperator):
         return LinearOperator(
             shape=(dim_, dim_), matvec=matvec, rmatvec=matvec, dtype=complex
         )
+
+    def _diag_(self, norb: int, nelec: int | tuple[int, int]) -> np.ndarray:
+        """Return the diagonal entries of the Hamiltonian."""
+        assert isinstance(nelec, tuple)
+        return self.to_molecular_hamiltonian()._diag_(norb, nelec)
+
+    def _fermion_operator_(self) -> FermionOperator:
+        """Return a FermionOperator representing the object."""
+        return protocols.fermion_operator(self.to_molecular_hamiltonian())
+
+    def _approx_eq_(self, other, rtol: float, atol: float) -> bool:
+        if isinstance(other, SingleFactorizedHamiltonian):
+            if self.one_body_squares.shape != other.one_body_squares.shape:
+                return False
+            if not np.allclose(self.constant, other.constant, rtol=rtol, atol=atol):
+                return False
+            if not np.allclose(
+                self.one_body_tensor, other.one_body_tensor, rtol=rtol, atol=atol
+            ):
+                return False
+            if not np.allclose(
+                self.one_body_squares, other.one_body_squares, rtol=rtol, atol=atol
+            ):
+                return False
+            return True
+        return NotImplemented
 
     def reduced_matrix_product_states(
         self,
@@ -164,7 +216,7 @@ class SingleFactorizedHamiltonian(protocols.SupportsLinearOperator):
         H \lvert \alpha_j, \beta_j \rangle`.
 
         Args:
-            vecs: The product states, as a list of pairs `(vec_a, vec_b)` containing
+            vecs: The product states, as a list of pairs ``(vec_a, vec_b)`` containing
                 the alpha and beta components of each state.
             norb: The number of spatial orbitals.
             nelec: The number of alpha and beta electrons.
@@ -191,7 +243,7 @@ class SingleFactorizedHamiltonian(protocols.SupportsLinearOperator):
         dim = len(vecs)
         result = np.zeros((dim, dim), dtype=complex)
         for j, (vec_a_j, vec_b_j) in enumerate(vecs):
-            # vec 0 is A @ vec where A is the one-body term of teh Hamiltonian
+            # vec 0 is A @ vec where A is the one-body term of the Hamiltonian
             vec_0_a = one_body_tensor_linop_a @ vec_a_j
             vec_0_b = one_body_tensor_linop_b @ vec_b_j
             # vec 1 is M @ vec where M is a term that is squared in the Hamiltonian
@@ -235,8 +287,8 @@ class SingleFactorizedHamiltonian(protocols.SupportsLinearOperator):
         """Return expectation value with respect to a product state.
 
         Args:
-            vec: The product state, as a pair `(vec_a, vec_b)` containing the alpha and
-                beta components of the state.
+            vec: The product state, as a pair ``(vec_a, vec_b)`` containing the
+                alpha and beta components of the state.
             norb: The number of spatial orbitals.
             nelec: The number of alpha and beta electrons.
         """

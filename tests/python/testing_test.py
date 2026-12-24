@@ -1,7 +1,9 @@
+# This code is a Qiskit project.
+#
 # (C) Copyright IBM 2023.
 #
 # This code is licensed under the Apache License, Version 2.0. You may
-# obtain a copy of this license in the LICENSE.txt file in the root directory
+# obtain a copy of this license in the LICENSE file in the root directory
 # of this source tree or at http://www.apache.org/licenses/LICENSE-2.0.
 #
 # Any modifications or derivative works of this code must retain this
@@ -17,12 +19,13 @@ import pytest
 
 import ffsim
 
+RNG = np.random.default_rng(110092394358633943793256893885529611049)
+
 
 def test_assert_allclose_up_to_global_phase():
-    rng = np.random.default_rng()
     shape = (2, 3, 4)
-    a = rng.standard_normal(shape).astype(complex)
-    a += 1j + rng.standard_normal(shape)
+    a = RNG.standard_normal(shape).astype(complex)
+    a += 1j + RNG.standard_normal(shape)
     b = a * (1j) ** 1.5
 
     ffsim.testing.assert_allclose_up_to_global_phase(a, b)
