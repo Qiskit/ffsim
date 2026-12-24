@@ -3,6 +3,7 @@
 ```{toctree}
 :maxdepth: 1
 
+reduced-density-matrices
 sample-from-state-vectors
 compute-expectation-values
 save-and-load-objects
