@@ -12,12 +12,20 @@
 
 """Linear algebra predicates."""
 
+# Modified to annotate the shape and dtype of matrix inputs.
+
+from __future__ import annotations
+
 import numpy as np
 
 _bool = bool | np.bool_
+_Matrix = np.ndarray[tuple[int, int], np.dtype]
+_NumericMatrix = np.ndarray[tuple[int, int], np.dtype[np.number | np.bool_]]
 
 
-def is_hermitian(mat: np.ndarray, *, rtol: float = 1e-5, atol: float = 1e-8) -> bool:
+def is_hermitian(
+    mat: _NumericMatrix, *, rtol: float = 1e-5, atol: float = 1e-8
+) -> bool:
     """Determine if a matrix is approximately Hermitian.
 
     Args:
@@ -33,7 +41,10 @@ def is_hermitian(mat: np.ndarray, *, rtol: float = 1e-5, atol: float = 1e-8) -> 
 
 
 def is_antihermitian(
-    mat: np.ndarray, *, rtol: float = 1e-5, atol: float = 1e-8
+    mat: np.ndarray[tuple[int, int], np.dtype[np.number]],
+    *,
+    rtol: float = 1e-5,
+    atol: float = 1e-8,
 ) -> bool:
     """Determine if a matrix is approximately anti-Hermitian.
 
@@ -50,7 +61,7 @@ def is_antihermitian(
 
 
 def is_real_symmetric(
-    mat: np.ndarray, *, rtol: float = 1e-5, atol: float = 1e-8
+    mat: _NumericMatrix, *, rtol: float = 1e-5, atol: float = 1e-8
 ) -> _bool:
     """Determine if a matrix is real and approximately symmetric.
 
@@ -70,7 +81,7 @@ def is_real_symmetric(
     )
 
 
-def is_unitary(mat: np.ndarray, *, rtol: float = 1e-5, atol: float = 1e-8) -> _bool:
+def is_unitary(mat: _Matrix, *, rtol: float = 1e-5, atol: float = 1e-8) -> _bool:
     """Determine if a matrix is approximately unitary.
 
     Args:
@@ -85,7 +96,7 @@ def is_unitary(mat: np.ndarray, *, rtol: float = 1e-5, atol: float = 1e-8) -> _b
     return m == n and np.allclose(mat @ mat.T.conj(), np.eye(m), rtol=rtol, atol=atol)
 
 
-def is_orthogonal(mat: np.ndarray, *, rtol: float = 1e-5, atol: float = 1e-8) -> _bool:
+def is_orthogonal(mat: _Matrix, *, rtol: float = 1e-5, atol: float = 1e-8) -> _bool:
     """Determine if a matrix is approximately orthogonal.
 
     Args:
@@ -105,7 +116,7 @@ def is_orthogonal(mat: np.ndarray, *, rtol: float = 1e-5, atol: float = 1e-8) ->
 
 
 def is_special_orthogonal(
-    mat: np.ndarray, *, rtol: float = 1e-5, atol: float = 1e-8
+    mat: _Matrix, *, rtol: float = 1e-5, atol: float = 1e-8
 ) -> _bool:
     """Determine if a matrix is approximately special orthogonal.
 
